@@ -1374,7 +1374,7 @@ TEST_CASE("An overridden item keeps its badge and controls off the highlight edg
     fixture.controller.handle(gitman::open_settings_intent {});
     const auto tree { gitman::testing::make_tree(*fixture.controller.make_view_snapshot()) };
     const auto card { tree->find({ gitman::ui::kind_settings_dialog_panel, u8"git-card" })->bounds() };
-    for (const auto id : { luil::ui_element_id { gitman::ui::kind_settings_override_badge, u8"git" }, luil::ui_element_id { gitman::ui::kind_settings_git_browse } })
+    for (const auto& id : { luil::ui_element_id { gitman::ui::kind_settings_override_badge, u8"git" }, luil::ui_element_id { gitman::ui::kind_settings_git_browse } })
     {
         const auto bounds { tree->find(id)->bounds() };
         REQUIRE(bounds.x > card.x);

@@ -1,22 +1,3 @@
-set(gitman_resource_directory "${CMAKE_CURRENT_SOURCE_DIR}/platform/win32/resources")
-set(gitman_manifest_file "${gitman_resource_directory}/gitman.manifest")
-set(gitman_resource_ids_file "${gitman_resource_directory}/resource_ids.h")
-set(gitman_resource_template "${gitman_resource_directory}/gitman.rc.in")
-set(gitman_app_icon "${CMAKE_CURRENT_SOURCE_DIR}/../assets/gitman.ico")
-
-file(TO_CMAKE_PATH "${gitman_manifest_file}" GITMAN_MANIFEST_PATH)
-file(TO_CMAKE_PATH "${gitman_resource_ids_file}" GITMAN_RESOURCE_IDS_PATH)
-file(TO_CMAKE_PATH "${gitman_app_icon}" GITMAN_APP_ICON_PATH)
-configure_file(
-    "${gitman_resource_template}"
-    "${GITMAN_GENERATED_RESOURCE}"
-    @ONLY)
-set_source_files_properties(
-    "${GITMAN_GENERATED_RESOURCE}"
-    PROPERTIES
-        GENERATED TRUE
-        OBJECT_DEPENDS "${gitman_app_icon}")
-
 # 앱 코드 전체가 하나의 static library다. 계층(domain → application →
 # infrastructure → presentation → platform)은 디렉터리 구조와 코드 리뷰로 지키며,
 # target 경계로는 나누지 않는다. 프로젝트 규모에 비해 target이 지나치게 많아지는
@@ -66,7 +47,8 @@ gitman_add_source_filter(gitman_lib_files "domain/operation"
 gitman_add_source_filter(gitman_lib_files "domain/settings"
     domain/app_settings.cpp
     domain/app_settings.h
-    domain/appearance.h)
+    domain/appearance.h
+    domain/calendar_time.h)
 
 # 문서에 정의한 기능 버튼과 변수의 모델, 배치 판정, 변수 치환과 표시용 명령줄,
 # 실행 파일 허용 목록과 cmd 방어 판정, cmd 전용 명령줄의 보정이다.
@@ -309,11 +291,13 @@ gitman_add_source_filter(gitman_lib_files "presentation/ui/menu"
     presentation/ui/context_menu_popup.cpp
     presentation/ui/context_menu_popup.h)
 
-# platform/win32: Win32 어댑터와 luil 앱 조립이다. 창·렌더러·입력은 luil 안에
-# 있다. 실행 파일만 이 계층을 쓴다.
+# platform: OS 어댑터와 luil 앱 조립이다. 창·렌더러·입력은 luil 안에 있다. 실행 파일만 이 계층을 쓴다.
+#  - `platform/win32`의 헤더는 OS를 모르는 계약이다. macOS 구현은 `platform/macos`에서 **같은 헤더의 같은 함수**를
+#    정의하고, OS마다 한쪽만 컴파일한다. 이름 공간도 `gitman::win32` 그대로다 — luil이 macOS에서도 `luil::win32` 이름
+#    공간과 헤더를 쓰는 것과 같은 규칙이다 (ADR-008).
+#  - driver·relay처럼 OS를 모르는 조립은 두 OS가 같은 파일을 쓴다.
 # luil driver·delegate와 worker 결과 relay다.
 gitman_add_source_filter(gitman_lib_files "platform/host"
-    platform/win32/gitman_delegate.cpp
     platform/win32/gitman_delegate.h
     platform/win32/gitman_driver.cpp
     platform/win32/gitman_driver.h
@@ -322,64 +306,43 @@ gitman_add_source_filter(gitman_lib_files "platform/host"
 
 # 파일·디렉터리 접근 — 문서·설정 경로, 디렉터리 열거, 로그 파일, VCS 파일 probe다.
 gitman_add_source_filter(gitman_lib_files "platform/file_system"
-    platform/win32/project_file_system.cpp
     platform/win32/project_file_system.h
-    platform/win32/win32_app_settings_path.cpp
     platform/win32/win32_app_settings_path.h
-    platform/win32/win32_directory_enumerator.cpp
     platform/win32/win32_directory_enumerator.h
-    platform/win32/win32_log_file_system.cpp
     platform/win32/win32_log_file_system.h
-    platform/win32/win32_vcs_file_probe.cpp
     platform/win32/win32_vcs_file_probe.h
-    platform/win32/win32_cmd_target_inspector.cpp
     platform/win32/win32_cmd_target_inspector.h
-    platform/win32/workspace_document_file_system.cpp
     platform/win32/workspace_document_file_system.h)
 
-# 외부 프로세스 실행·분리 실행과 환경 block, 출력 code page 변환, UTF-8/UTF-16 경계다.
+# 외부 프로세스 실행·분리 실행과 출력 code page 변환이다.
 gitman_add_source_filter(gitman_lib_files "platform/process"
-    platform/win32/utf8.cpp
-    platform/win32/utf8.h
-    platform/win32/win32_environment_block.cpp
-    platform/win32/win32_environment_block.h
-    platform/win32/win32_process_launcher.cpp
     platform/win32/win32_process_launcher.h
-    platform/win32/win32_process_runner.cpp
     platform/win32/win32_process_runner.h
-    platform/win32/win32_text_transcoder.cpp
     platform/win32/win32_text_transcoder.h)
 
-# 파일 연결 레지스트리 쓰기다.
+# 파일 연결이다.
 gitman_add_source_filter(gitman_lib_files "platform/shell"
-    platform/win32/win32_file_association.cpp
     platform/win32/win32_file_association.h)
+
+if(GITMAN_PLATFORM STREQUAL "windows")
+    include("${CMAKE_CURRENT_SOURCE_DIR}/platform/win32/win32_sources.cmake")
+elseif(GITMAN_PLATFORM STREQUAL "macos")
+    include("${CMAKE_CURRENT_SOURCE_DIR}/platform/macos/macos_sources.cmake")
+endif()
 
 add_library(gitman_lib STATIC ${gitman_lib_files})
 target_include_directories(gitman_lib
     PUBLIC
         "${GITMAN_SOURCE_DIRECTORY}")
-# luil이 Skia·nlohmann(single_include)·WebView2 로더·Windows 시스템 라이브러리를
-# PUBLIC으로 나른다. `advapi32`는 win32_file_association.cpp의 `Reg*` 때문에
-# 명시한다.
+# luil이 Skia·nlohmann(single_include)·OS 시스템 라이브러리를 PUBLIC으로 나른다.
 target_link_libraries(gitman_lib
     PUBLIC
         gitman_project_options
         nlohmann_json::nlohmann_json
-        luil::luil
-        advapi32)
+        luil::luil)
 
-# resource는 두 .rc다: luil 조각(코디콘 폰트·라이선스·고지, ID 101~104)과 gitman
-# 조각(manifest·아이콘·VERSIONINFO).
-set(gitman_app_files)
-gitman_add_source_filter(gitman_app_files "app"
-    platform/win32/main.cpp)
-gitman_add_source_filter(gitman_app_files "resource"
-    "${GITMAN_GENERATED_LUIL_RESOURCE}"
-    "${GITMAN_GENERATED_RESOURCE}"
-    "${gitman_resource_ids_file}")
-add_executable(gitman WIN32 ${gitman_app_files})
-target_link_libraries(gitman PRIVATE gitman_lib)
-gitman_disable_automatic_windows_manifest(gitman)
-
-install(TARGETS gitman RUNTIME DESTINATION .)
+if(GITMAN_PLATFORM STREQUAL "windows")
+    include("${CMAKE_CURRENT_SOURCE_DIR}/platform/win32/win32_targets.cmake")
+elseif(GITMAN_PLATFORM STREQUAL "macos")
+    include("${CMAKE_CURRENT_SOURCE_DIR}/platform/macos/macos_targets.cmake")
+endif()

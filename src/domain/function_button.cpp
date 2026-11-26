@@ -43,11 +43,14 @@ namespace gitman {
             return std::find(names.begin(), names.end(), value) != names.end();
         }
 
-        // 경로 출처 변수는 `/`를 받지 못하는 소비자가 있어 `\`로 통일한다 (3.3).
+        // 경로 출처 변수는 `/`를 받지 못하는 소비자가 있어 `\`로 통일한다 (3.3). POSIX의 `\`는 이름의 글자이고
+        // 구분자는 `/` 하나라 그대로 둔다.
         std::u8string with_backslashes(const std::u8string_view path)
         {
             std::u8string result { path };
+#if defined(_WIN32)
             std::replace(result.begin(), result.end(), u8'/', u8'\\');
+#endif
             return result;
         }
 
@@ -60,10 +63,10 @@ namespace gitman {
 
         // 문서가 드라이브 루트에 있으면 부모가 `E:`로 남는다. 그대로 두면 드라이브 기준
         // 상대 경로라 cwd 절대 경로 검사에 걸리고 스크립트가 엉뚱한 폴더로 가므로 `\`를 붙인다.
-        // `windows_parent_directory`는 배너 메뉴도 쓰므로 여기서만 보정한다.
+        // `parent_directory`는 배너 메뉴도 쓰므로 여기서만 보정한다.
         std::u8string workspace_folder(const std::u8string_view document_path)
         {
-            std::u8string folder { with_backslashes(windows_parent_directory(document_path)) };
+            std::u8string folder { with_backslashes(parent_directory(document_path)) };
             if (folder.size() == 2
                 && is_ascii_letter(folder[0])
                 && folder[1] == u8':')
@@ -78,7 +81,8 @@ namespace gitman {
             return value;
         }
 
-        bool equal_ignoring_ascii_case(const std::u8string_view left, const std::u8string_view right) noexcept
+        // 확장자와 cmd.exe 판정은 Windows에서만 쓴다.
+        [[maybe_unused]] bool equal_ignoring_ascii_case(const std::u8string_view left, const std::u8string_view right) noexcept
         {
             return left.size() == right.size()
                 && std::equal(left.begin(), left.end(), right.begin()
@@ -89,10 +93,10 @@ namespace gitman {
                 );
         }
 
-        // `\`와 `/`를 모두 구분자로 본다. `is_absolute_windows_path`가 `C:/`도 받기 때문이다.
-        std::u8string_view last_path_component(const std::u8string_view path) noexcept
+        // 이 OS의 구분자로 가른다. Windows는 `\`와 `/` 둘 다다 — `is_absolute_path`가 `C:/`도 받기 때문이다.
+        [[maybe_unused]] std::u8string_view last_path_component(const std::u8string_view path) noexcept
         {
-            const std::size_t separator { path.find_last_of(u8"\\/") };
+            const std::size_t separator { path.find_last_of(native_path_separators) };
             if (separator == std::u8string_view::npos)
                 return path;
             return path.substr(separator + 1);
@@ -632,9 +636,10 @@ namespace gitman {
     {
         // PATH 탐색과 확장자 추론이 없으므로 상대 경로는 gitman의 현재 폴더에 따라
         // 다른 프로그램을 가리킬 수 있다 (stage-3-plan.md:56).
-        if (is_absolute_windows_path(program) == false)
+        if (is_absolute_path(program) == false)
             return function_program_rejection::not_absolute;
 
+#if defined(_WIN32)
         const std::u8string_view name { last_path_component(program) };
         if (name.ends_with(u8'.') || name.ends_with(u8' '))
             return function_program_rejection::trailing_dot_or_space;
@@ -646,6 +651,9 @@ namespace gitman {
         const std::u8string_view extension { name.substr(name.size() - extension_length) };
         if (equal_ignoring_ascii_case(extension, u8".exe") == false && equal_ignoring_ascii_case(extension, u8".com") == false)
             return function_program_rejection::extension_not_allowed;
+#endif
+        // POSIX에는 실행을 가로채 인자를 다시 해석하는 확장자 규칙이 없다. `#!` 스크립트도 execve가 해석기에
+        // argv를 그대로 넘긴다 (ADR-008).
         return std::nullopt;
     }
 
@@ -671,7 +679,13 @@ namespace gitman {
 
     bool is_cmd_program(const std::u8string_view program) noexcept
     {
+#if defined(_WIN32)
         return equal_ignoring_ascii_case(last_path_component(program), u8"cmd.exe");
+#else
+        // cmd.exe는 Windows에만 있다. POSIX의 `cmd.exe`라는 이름의 파일은 보통 프로그램이다.
+        static_cast<void>(program);
+        return false;
+#endif
     }
 
     std::optional<cmd_injection_finding> find_cmd_injection(const variable_expansion& program, const std::span<const variable_expansion> arguments)

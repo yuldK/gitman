@@ -2,6 +2,7 @@
 
 #include "application/process_request.h"
 #include "application/vcs_tool_registry.h"
+#include "domain/path_syntax.h"
 #include "infrastructure/vcs_command_runner.h"
 #include "infrastructure/vcs_execution_policy.h"
 #include "infrastructure/vcs_version.h"
@@ -32,10 +33,10 @@ namespace gitman {
 
         bool is_separator(const char8_t value) noexcept
         {
-            return value == u8'\\' || value == u8'/';
+            return is_native_path_separator(value);
         }
 
-        std::u8string_view trim_ascii_spaces(std::u8string_view value) noexcept
+        [[maybe_unused]] std::u8string_view trim_ascii_spaces(std::u8string_view value) noexcept
         {
             while (value.empty() == false && (value.front() == u8' ' || value.front() == u8'\t'))
                 value.remove_prefix(1);
@@ -44,7 +45,7 @@ namespace gitman {
             return value;
         }
 
-        std::u8string strip_quotes(const std::u8string_view value)
+        [[maybe_unused]] std::u8string strip_quotes(const std::u8string_view value)
         {
             std::u8string result {};
             result.reserve(value.size());
@@ -69,7 +70,7 @@ namespace gitman {
         {
             std::u8string result { directory };
             if (result.empty() == false && is_separator(result.back()) == false)
-                result.push_back(u8'\\');
+                result.push_back(native_path_separator);
             result.append(file);
             return result;
         }
@@ -88,6 +89,12 @@ namespace gitman {
         // 마지막 순서로만 확인한다.
         std::vector<std::u8string> default_relative_directories(const repository_kind kind)
         {
+#if !defined(_WIN32)
+            // macOS의 부모(`/opt/homebrew`, `/usr/local`)는 Homebrew·MacPorts 같은 패키지 관리자의 자리다. Finder에서 띄운 앱의
+            // `PATH`에는 이 자리가 없다 (`/usr/bin:/bin:/usr/sbin:/sbin`).
+            static_cast<void>(kind);
+            return { std::u8string { u8"bin" } };
+#else
             if (kind == repository_kind::subversion)
             {
                 return {
@@ -100,6 +107,7 @@ namespace gitman {
                 std::u8string { u8"Git\\cmd" },
                 std::u8string { u8"Git\\bin" },
             };
+#endif
         }
 
         diagnostic make_tool_diagnostic(const diagnostic_code code, const diagnostic_severity severity, const std::u8string_view message)
@@ -198,7 +206,7 @@ namespace gitman {
             const vcs_file_probe& probe, const process_cancellation_token& token)
         {
             const bool manually_configured { configured_executable.empty() == false };
-            if (manually_configured && is_absolute_windows_path(configured_executable) == false)
+            if (manually_configured && is_absolute_path(configured_executable) == false)
                 return make_unavailable_tool(kind, vcs_tool_availability::path_invalid, diagnostic_code::vcs_tool_path_invalid, true, std::u8string { configured_executable });
 
             const std::vector<vcs_tool_candidate> candidates { vcs_tool_candidates(kind, configured_executable, environment) };
@@ -216,12 +224,20 @@ namespace gitman {
 
     std::u8string_view vcs_tool_executable_name(const repository_kind kind) noexcept
     {
+#if defined(_WIN32)
         return kind == repository_kind::subversion ? u8"svn.exe" : u8"git.exe";
+#else
+        return kind == repository_kind::subversion ? u8"svn" : u8"git";
+#endif
     }
 
     std::u8string_view vcs_auxiliary_executable_name(const repository_kind kind) noexcept
     {
+#if defined(_WIN32)
         return kind == repository_kind::subversion ? u8"svnversion.exe" : u8"";
+#else
+        return kind == repository_kind::subversion ? u8"svnversion" : u8"";
+#endif
     }
 
     std::vector<std::u8string> split_search_path(const std::u8string_view path_environment)
@@ -230,12 +246,17 @@ namespace gitman {
         std::size_t begin { 0 };
         while (begin <= path_environment.size())
         {
-            const std::size_t end { std::min(path_environment.find(u8';', begin), path_environment.size()) };
+            const std::size_t end { std::min(path_environment.find(path_list_separator, begin), path_environment.size()) };
+#if defined(_WIN32)
             std::u8string entry { strip_quotes(trim_ascii_spaces(path_environment.substr(begin, end - begin))) };
+#else
+            // POSIX의 `PATH` 항목은 따옴표·공백을 벗기지 않는다. 둘 다 폴더 이름의 글자일 수 있다.
+            std::u8string entry { path_environment.substr(begin, end - begin) };
+#endif
             begin = end + 1;
 
             remove_trailing_separators(entry);
-            if (entry.empty() || is_absolute_windows_path(entry) == false)
+            if (entry.empty() || is_absolute_path(entry) == false)
                 continue;
             const auto duplicate {
                 std::ranges::find_if(directories, [&entry](const std::u8string& value) { return ascii_equal_ignoring_case(value, entry); }),
@@ -263,7 +284,7 @@ namespace gitman {
 
         for (const std::u8string& program_files : environment.program_files_directories)
         {
-            if (program_files.empty() || is_absolute_windows_path(program_files) == false)
+            if (program_files.empty() || is_absolute_path(program_files) == false)
                 continue;
             for (const std::u8string& relative : default_relative_directories(kind))
                 add_unique_candidate(candidates, join_path(join_path(program_files, relative), executable_name));
@@ -275,9 +296,11 @@ namespace gitman {
     {
         std::u8string value { executable };
         remove_trailing_separators(value);
-        const std::size_t separator { value.find_last_of(u8"/\\") };
+        const std::size_t separator { value.find_last_of(native_path_separators) };
         if (separator == std::u8string::npos)
             return value;
+        if (separator == 0)
+            return std::u8string { u8"/" };
         if (separator == 2 && value.size() >= 3 && value[1] == u8':')
         {
             value.resize(3);

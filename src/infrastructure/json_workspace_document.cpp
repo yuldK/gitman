@@ -507,7 +507,7 @@ namespace gitman {
         // 같은 배열을 문서 순서 그대로 읽은 결과라 자리가 하나씩 맞는다.
         std::u8string function_digest_input(const json& section, const std::span<const function_button_entry> entries)
         {
-            json digest { section };
+            json digest = section;
             if (const auto buttons { digest.find("buttons") }; buttons != digest.end() && buttons->is_array())
             {
                 for (std::size_t index = 0; index < buttons->size(); ++index)
@@ -544,7 +544,7 @@ namespace gitman {
             }
 
             // 같은 원문을 키 순서를 지키며 다시 읽는다. 앞의 파싱이 성공했으므로 실패하지 않는다.
-            const ordered_json ordered_root { ordered_json::parse(source_bytes.begin(), source_bytes.end(), nullptr, false) };
+            const ordered_json ordered_root = ordered_json::parse(source_bytes.begin(), source_bytes.end(), nullptr, false);
             const ordered_json& source { ordered_root.at("function_buttons") };
 
             // 신뢰 해시 입력(`source_digest_input`)은 부르는 쪽이 항목을 다 읽은 뒤에 만든다. 화면에 보이는 `card`가
@@ -863,7 +863,7 @@ namespace gitman {
                 // 빈 값은 "지정하지 않음"이며 자동 탐색으로 간다. 값이 있으면 절대
                 // 경로여야 한다. 상대 경로는 실행 시점의 현재 디렉터리에 따라 다른
                 // 프로그램을 가리킬 수 있다.
-                if (executable.empty() == false && is_absolute_windows_path(executable) == false)
+                if (executable.empty() == false && is_absolute_path(executable) == false)
                 {
                     add_diagnostic(result, diagnostic_code::vcs_tool_path_invalid, diagnostic_severity::error, u8"settings의 실행 파일 경로는 절대 경로여야 합니다.", document_path,
                         settings_field_pointer(field));
@@ -1194,7 +1194,7 @@ namespace gitman {
     std::u8string default_project_display_name(const std::u8string_view path)
     {
         std::size_t end { path.size() };
-        while (end > 0 && (path[end - 1] == u8'/' || path[end - 1] == u8'\\'))
+        while (end > 0 && is_native_path_separator(path[end - 1]))
             --end;
         if (end == 0)
             return std::u8string { path };
@@ -1211,7 +1211,7 @@ namespace gitman {
         result.shadow.source_json = source_json;
 
         const std::string_view source_bytes { as_bytes(source_json) };
-        const json root { json::parse(source_bytes.begin(), source_bytes.end(), nullptr, false) };
+        const json root = json::parse(source_bytes.begin(), source_bytes.end(), nullptr, false);
         if (root.is_discarded())
         {
             add_diagnostic(result, diagnostic_code::malformed_document, diagnostic_severity::error, u8"작업공간 문서가 유효한 JSON이 아닙니다.", document_path, {});

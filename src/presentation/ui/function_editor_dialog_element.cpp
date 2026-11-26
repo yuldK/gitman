@@ -810,7 +810,12 @@ namespace gitman::ui {
                 }
                 form->adopt(std::move(icons));
 
-                form->adopt(make_input(kind_function_editor_program_input, dialog_.program, u8"C:\\Tools\\build.exe 또는 ${변수}", u8"프로그램"));
+#if defined(_WIN32)
+                constexpr std::u8string_view program_placeholder { u8"C:\\Tools\\build.exe 또는 ${변수}" };
+#else
+                constexpr std::u8string_view program_placeholder { u8"/usr/local/bin/build 또는 ${변수}" };
+#endif
+                form->adopt(make_input(kind_function_editor_program_input, dialog_.program, program_placeholder, u8"프로그램"));
                 auto browse {
                     std::make_unique<luil::text_button_element>(ui_element_id { kind_function_editor_program_browse }, luil::text_button_config { .text = std::u8string { u8"찾아보기…" } }),
                 };

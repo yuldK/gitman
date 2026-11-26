@@ -3,6 +3,7 @@
 #include "domain/app_settings.h"
 #include "domain/function_editor.h"
 #include "domain/function_trust.h"
+#include "domain/path_syntax.h"
 #include "presentation/function_editor_layout.h"
 #include "presentation/list_metrics.h"
 
@@ -72,7 +73,7 @@ namespace gitman {
         // 경로의 마지막 구성 요소다. 제목에 문서 파일 이름을 보인다.
         [[nodiscard]] std::u8string_view file_name_of(const std::u8string_view path) noexcept
         {
-            const std::size_t separator { path.find_last_of(u8"\\/") };
+            const std::size_t separator { path.find_last_of(native_path_separators) };
             return separator == std::u8string_view::npos ? path : path.substr(separator + 1);
         }
 

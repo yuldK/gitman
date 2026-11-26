@@ -5,7 +5,22 @@ cmake_policy(SET CMP0091 NEW)
 set(GITMAN_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(CMAKE_MSVC_RUNTIME_LIBRARY "${GITMAN_MSVC_RUNTIME_LIBRARY}")
 
-project(gitman VERSION 0.1.0 LANGUAGES CXX RC)
+project(gitman VERSION 0.1.0 LANGUAGES CXX)
+
+# 대상 플랫폼이다. luil과 같은 이름(`windows`·`macos`)으로 가르고, 나머지를 한 갈래로 받지 않는다.
+#  - Windows는 실행 파일 resource(.rc)를 쓴다.
+#  - macOS는 플랫폼 조립(AppKit·Foundation)이 Objective-C++(.mm)다. 앱 번들의 자원은 .rc 대신 번들의 Resources 폴더다.
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    set(GITMAN_PLATFORM "macos")
+    enable_language(OBJCXX)
+elseif(WIN32)
+    set(GITMAN_PLATFORM "windows")
+    enable_language(RC)
+else()
+    message(FATAL_ERROR
+        "gitman supports Windows 11 x64 and macOS arm64. "
+        "${CMAKE_SYSTEM_NAME} is not supported.")
+endif()
 
 set(GITMAN_CXX_STANDARD 20)
 set(GITMAN_MINIMUM_MSVC_VERSION 1940)
@@ -15,6 +30,9 @@ set(GITMAN_SUPPORTED_GENERATORS
     "Visual Studio 17 2022"
     "Visual Studio 18 2026"
 )
+# macOS의 대상이다. luil의 Skia 패키지(mac-arm64)가 정한 아키텍처·배포 하한과 같아야 한다.
+set(GITMAN_MACOS_ARCHITECTURE "arm64")
+set(GITMAN_MINIMUM_MACOS_VERSION "11.0")
 
 set(GITMAN_CMAKE_DIRECTORY "${PROJECT_SOURCE_DIR}/cmake")
 set(GITMAN_THIRD_PARTY_DIRECTORY "${PROJECT_SOURCE_DIR}/third_party")
@@ -51,24 +69,41 @@ option(GITMAN_BUILD_TOOLING "Build the clang-format and source style targets." O
 option(GITMAN_ENABLE_MSVC_ANALYZE "Enable MSVC /analyze for project sources." OFF)
 
 include("${GITMAN_CMAKE_DIRECTORY}/macro.cmake")
-include("${GITMAN_CMAKE_DIRECTORY}/compiler/msvc.cmake")
-include("${GITMAN_CMAKE_DIRECTORY}/platform/windows.cmake")
+if(GITMAN_PLATFORM STREQUAL "windows")
+    include("${GITMAN_CMAKE_DIRECTORY}/compiler/msvc.cmake")
+    include("${GITMAN_CMAKE_DIRECTORY}/platform/windows.cmake")
 
-gitman_validate_windows_platform(
-    ARCHITECTURE "${GITMAN_TARGET_ARCHITECTURE}"
-    MINIMUM_SDK_VERSION "${GITMAN_MINIMUM_WINDOWS_SDK_VERSION}"
-    SUPPORTED_GENERATORS ${GITMAN_SUPPORTED_GENERATORS}
-)
-gitman_validate_msvc(MINIMUM_VERSION "${GITMAN_MINIMUM_MSVC_VERSION}")
-gitman_configure_msvc_link_directories()
+    gitman_validate_windows_platform(
+        ARCHITECTURE "${GITMAN_TARGET_ARCHITECTURE}"
+        MINIMUM_SDK_VERSION "${GITMAN_MINIMUM_WINDOWS_SDK_VERSION}"
+        SUPPORTED_GENERATORS ${GITMAN_SUPPORTED_GENERATORS}
+    )
+    gitman_validate_msvc(MINIMUM_VERSION "${GITMAN_MINIMUM_MSVC_VERSION}")
+    gitman_configure_msvc_link_directories()
+elseif(GITMAN_PLATFORM STREQUAL "macos")
+    include("${GITMAN_CMAKE_DIRECTORY}/compiler/clang.cmake")
+    include("${GITMAN_CMAKE_DIRECTORY}/platform/macos.cmake")
+
+    gitman_validate_macos_platform(
+        ARCHITECTURE "${GITMAN_MACOS_ARCHITECTURE}"
+        MINIMUM_VERSION "${GITMAN_MINIMUM_MACOS_VERSION}"
+    )
+    # 의존성(luil·Catch2)을 넣기 전에 건다. 그래야 그쪽 컴파일에도 걸린다.
+    gitman_trim_clang_build_paths()
+endif()
 
 add_library(gitman_project_options INTERFACE)
 target_compile_features(gitman_project_options INTERFACE cxx_std_${GITMAN_CXX_STANDARD})
-gitman_apply_windows_options(gitman_project_options)
-gitman_apply_msvc_options(
-    gitman_project_options
-    ENABLE_ANALYZE "${GITMAN_ENABLE_MSVC_ANALYZE}"
-)
+if(GITMAN_PLATFORM STREQUAL "windows")
+    gitman_apply_windows_options(gitman_project_options)
+    gitman_apply_msvc_options(
+        gitman_project_options
+        ENABLE_ANALYZE "${GITMAN_ENABLE_MSVC_ANALYZE}"
+    )
+elseif(GITMAN_PLATFORM STREQUAL "macos")
+    gitman_apply_clang_options(gitman_project_options)
+    gitman_apply_macos_options(gitman_project_options)
+endif()
 
 # 의존성은 submodule과 luil이 준비한 패키지로만 구성한다 (ADR-006·ADR-007). 취득을
 # 자동화하지 않으므로 configure는 네트워크를 전혀 쓰지 않는다.
@@ -96,7 +131,10 @@ set(LUIL_ASSET_DIRECTORY "${GITMAN_THIRD_PARTY_DIRECTORY}/luil/assets/codicons")
 set(LUIL_NLOHMANN_JSON_ROOT "${GITMAN_THIRD_PARTY_DIRECTORY}/luil/third_party/nlohmann_json")
 # 제3자 고지와 .rc 조각은 src/와 tests/가 함께 쓰므로 여기서 한 번 만든다.
 luil_generate_third_party_notices("${GITMAN_THIRD_PARTY_NOTICES}")
-luil_configure_resource_script("${GITMAN_GENERATED_LUIL_RESOURCE}" "${GITMAN_THIRD_PARTY_NOTICES}")
+# luil의 .rc 조각은 Windows에만 있다. macOS의 luil은 codicon을 라이브러리에 싣고, 고지는 앱 번들의 Resources에 놓는다.
+if(GITMAN_PLATFORM STREQUAL "windows")
+    luil_configure_resource_script("${GITMAN_GENERATED_LUIL_RESOURCE}" "${GITMAN_THIRD_PARTY_NOTICES}")
+endif()
 
 # `include(CTest)`는 Continuous·Experimental·Nightly 등 dashboard target을 함께
 # 만들어 솔루션을 부풀린다. 필요한 것은 test 등록뿐이라 enable_testing만 쓴다.
@@ -109,7 +147,7 @@ if(GITMAN_BUILD_TESTS)
     add_subdirectory(tests)
 endif()
 
-if(GITMAN_BUILD_TOOLING)
+if(GITMAN_BUILD_TOOLING AND GITMAN_PLATFORM STREQUAL "windows")
     gitman_find_visual_studio_clang_format(GITMAN_CLANG_FORMAT_EXECUTABLE)
     gitman_add_clang_format_targets(
         CLANG_FORMAT_EXECUTABLE "${GITMAN_CLANG_FORMAT_EXECUTABLE}"

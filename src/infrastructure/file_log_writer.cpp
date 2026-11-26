@@ -1,6 +1,7 @@
 #include "infrastructure/file_log_writer.h"
 
 #include "domain/log_file_naming.h"
+#include "domain/path_syntax.h"
 
 #include <chrono>
 #include <cstddef>
@@ -27,11 +28,7 @@ namespace gitman {
 
         std::u8string join_path(const std::u8string_view left, const std::u8string_view right)
         {
-            std::u8string result { left };
-            if (result.empty() == false && result.back() != u8'\\' && result.back() != u8'/')
-                result.push_back(u8'\\');
-            result.append(right);
-            return result;
+            return join_native_path(left, right);
         }
     } // namespace
 

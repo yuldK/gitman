@@ -74,7 +74,7 @@ namespace gitman {
                 return json::object();
 
             const std::string_view source_bytes { as_bytes(shadow_source_json) };
-            json root { json::parse(source_bytes.begin(), source_bytes.end(), nullptr, false) };
+            json root = json::parse(source_bytes.begin(), source_bytes.end(), nullptr, false);
             if (root.is_discarded() || root.is_object() == false)
                 return json::object();
             return root;
@@ -174,7 +174,7 @@ namespace gitman {
                 }
                 std::u8string executable { as_u8string(value->get_ref<const std::string&>()) };
                 // 빈 값은 "지정하지 않음"이며 자동 탐색으로 간다 (문서와 같은 규칙).
-                if (executable.empty() == false && is_absolute_windows_path(executable) == false)
+                if (executable.empty() == false && is_absolute_path(executable) == false)
                 {
                     result.diagnostics.push_back(
                         make_diagnostic(diagnostic_code::app_settings_invalid, diagnostic_severity::warning, u8"앱 설정의 실행 파일 경로는 절대 경로여야 합니다. 기본값을 사용합니다.", path));
@@ -314,10 +314,10 @@ namespace gitman {
 
         json trusted_documents_json(const std::vector<trusted_function_definition>& values)
         {
-            json trusted { json::array() };
+            json trusted = json::array();
             for (const trusted_function_definition& value : values)
             {
-                json entry { json::object() };
+                json entry = json::object();
                 entry["path"] = as_string(value.document_path);
                 entry["digest"] = as_string(value.digest);
                 trusted.push_back(std::move(entry));
@@ -328,11 +328,11 @@ namespace gitman {
 
     std::u8string serialize_app_settings_json(const app_settings& settings, const std::u8string_view shadow_source_json)
     {
-        json root { shadow_root(shadow_source_json) };
-        json recent { json::array() };
+        json root = shadow_root(shadow_source_json);
+        json recent = json::array();
         for (const recent_document& value : settings.recent_documents)
         {
-            json entry { json::object() };
+            json entry = json::object();
             entry["path"] = as_string(value.path);
             entry["display_name"] = as_string(value.display_name);
             entry["opened_at"] = as_string(value.opened_at);
@@ -350,7 +350,7 @@ namespace gitman {
         // 직접 고치기도 쉽다. 기존 object의 알 수 없는 키는 template으로 보존한다.
         {
             const auto existing { root.find("settings") };
-            json value { existing != root.end() && existing->is_object() ? *existing : json::object() };
+            json value = existing != root.end() && existing->is_object() ? *existing : json::object();
             value["git_executable"] = as_string(settings.settings.git_executable);
             value["svn_executable"] = as_string(settings.settings.svn_executable);
             value["show_relative_paths"] = settings.settings.show_relative_paths;
@@ -368,7 +368,7 @@ namespace gitman {
         // 외양은 항상 두 키를 기록한다. 파일만 봐도 무엇을 고를 수 있는지 보인다.
         {
             const auto existing { root.find("appearance") };
-            json value { existing != root.end() && existing->is_object() ? *existing : json::object() };
+            json value = existing != root.end() && existing->is_object() ? *existing : json::object();
             value["theme"] = as_string(theme_preference_name(settings.appearance.theme));
             value["accent"] = as_string(settings.appearance.accent_id);
             root["appearance"] = std::move(value);
@@ -377,7 +377,7 @@ namespace gitman {
         // 글꼴도 항상 두 키를 기록한다. 빈 값이 내장 글꼴이라는 것을 파일에서 보인다.
         {
             const auto existing { root.find("fonts") };
-            json value { existing != root.end() && existing->is_object() ? *existing : json::object() };
+            json value = existing != root.end() && existing->is_object() ? *existing : json::object();
             value["ui"] = as_string(settings.fonts.ui_family);
             value["code"] = as_string(settings.fonts.code_family);
             root["fonts"] = std::move(value);
@@ -396,7 +396,7 @@ namespace gitman {
         // 않는다 (문서 저장의 window 규칙과 동일).
         if (settings.window.has_value())
         {
-            json window { json::object() };
+            json window = json::object();
             window["x"] = settings.window->x;
             window["y"] = settings.window->y;
             window["width"] = settings.window->width;
@@ -411,7 +411,7 @@ namespace gitman {
     {
         app_settings_load_result result {};
         const std::string_view source_bytes { as_bytes(source_json) };
-        json root { json::parse(source_bytes.begin(), source_bytes.end(), nullptr, false) };
+        json root = json::parse(source_bytes.begin(), source_bytes.end(), nullptr, false);
         if (root.is_discarded() || root.is_object() == false)
         {
             result.diagnostics.push_back(make_diagnostic(diagnostic_code::app_settings_invalid, diagnostic_severity::warning, u8"앱 설정 파일이 JSON object가 아니라 기본값을 사용합니다.", path));

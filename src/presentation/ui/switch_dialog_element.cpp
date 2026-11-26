@@ -371,7 +371,6 @@ namespace gitman::ui {
             explicit switch_panel_element(const switch_dialog_view& dialog)
                 : ui_element { ui_element_id { kind_switch_dialog_panel } }
                 , title_ { dialog.title }
-                , loading_ { dialog.loading }
                 , stale_ { dialog.stale }
                 , svn_browser_ { dialog.svn_browser }
                 , list_note_ { dialog.list_note }
@@ -447,7 +446,6 @@ namespace gitman::ui {
 
         private:
             std::u8string title_ {};
-            bool loading_ { false };
             bool stale_ { false };
             bool svn_browser_ { false };
             std::u8string list_note_ {};

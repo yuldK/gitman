@@ -5,7 +5,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <windows.h>
+#include "helpers/platform_test_support.h"
 
 #include <string>
 #include <string_view>
@@ -15,9 +15,7 @@ namespace {
     // 상태에 의존하므로 기본으로는 skip하고, 환경 변수를 켠 실측 실행에서만 돈다.
     [[nodiscard]] bool network_tests_enabled()
     {
-        wchar_t value[8] {};
-        const DWORD length { GetEnvironmentVariableW(L"GITMAN_NETWORK_TESTS", value, 8) };
-        return length > 0 && std::wstring_view { value, length } == L"1";
+        return gitman::test::environment_variable(u8"GITMAN_NETWORK_TESTS") == std::optional<std::u8string> { std::u8string { u8"1" } };
     }
 
     gitman::project_definition make_project(const std::u8string_view path)

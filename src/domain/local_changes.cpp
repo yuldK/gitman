@@ -1,5 +1,7 @@
 #include "domain/local_changes.h"
 
+#include "domain/path_syntax.h"
+
 namespace gitman {
     std::u8string_view local_change_kind_badge(const local_change_kind kind) noexcept
     {
@@ -25,17 +27,16 @@ namespace gitman {
 
     std::u8string join_local_change_path(const std::u8string_view working_directory, const std::u8string_view relative_path)
     {
-        std::u8string joined { working_directory };
-        if (joined.empty() == false && joined.back() != u8'\\' && joined.back() != u8'/')
-            joined.push_back(u8'\\');
-        joined.append(relative_path);
-        while (joined.empty() == false && (joined.back() == u8'/' || joined.back() == u8'\\'))
+        std::u8string joined { join_native_path(working_directory, relative_path) };
+        while (joined.empty() == false && is_native_path_separator(joined.back()))
             joined.pop_back();
+#if defined(_WIN32)
         // status의 상대 경로는 `/` 구분자다. explorer `/select,`가 `/` 경로를 받지
         // 못하므로 Windows 구분자로 통일한다.
         for (char8_t& value : joined)
             if (value == u8'/')
                 value = u8'\\';
+#endif
         return joined;
     }
 } // namespace gitman

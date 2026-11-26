@@ -273,7 +273,12 @@ namespace gitman::ui {
             else
             {
                 auto field { card(view, u8"association", u8"작업공간 파일 연결", std::nullopt, false) };
+#if defined(_WIN32)
                 note(field, u8".version-list 파일을 더블클릭하면 Gitman으로 엽니다. 현재 Windows 사용자에게 즉시 적용됩니다.");
+#else
+                // macOS의 연결은 Launch Services의 기본 앱이다. 해제(다른 앱 고르기)는 Finder의 정보 가져오기가 맡는다.
+                note(field, u8".version-list 파일을 Finder에서 더블클릭하면 Gitman으로 엽니다. 다른 앱으로 바꾸려면 Finder의 정보 가져오기를 씁니다.");
+#endif
                 auto actions { stack(u8"association-actions", true) };
                 auto associate { button(kind_settings_associate, u8"연결 등록") };
                 associate->set_action(ui_trigger::left_click, make_app_command_click(app_command::register_file_association));

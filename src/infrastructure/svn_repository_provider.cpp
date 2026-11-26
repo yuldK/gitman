@@ -185,7 +185,7 @@ namespace gitman {
         }
 
         const std::u8string_view working_directory { svn_working_directory(project) };
-        if (is_absolute_windows_path(working_directory) == false)
+        if (is_absolute_path(working_directory) == false)
         {
             result.snapshot.availability = repository_availability::path_unavailable;
             result.diagnostics.push_back(make_diagnostic(diagnostic_code::invalid_project_path, diagnostic_severity::error, std::u8string { u8"프로젝트 경로가 절대 경로가 아닙니다." }, project));
@@ -359,7 +359,7 @@ namespace gitman {
         }
 
         const std::u8string_view working_directory { svn_working_directory(project) };
-        if (is_absolute_windows_path(working_directory) == false || probe_->probe(working_directory) != vcs_path_kind::directory)
+        if (is_absolute_path(working_directory) == false || probe_->probe(working_directory) != vcs_path_kind::directory)
         {
             result.snapshot.availability = repository_availability::path_unavailable;
             result.diagnostics.push_back(make_diagnostic(diagnostic_code::path_missing, diagnostic_severity::error, std::u8string { u8"프로젝트 경로를 찾을 수 없습니다." }, project));
@@ -533,7 +533,7 @@ namespace gitman {
             }
 
             const std::u8string_view working_directory { svn_working_directory(project) };
-            if (is_absolute_windows_path(working_directory) == false || probe_->probe(working_directory) != vcs_path_kind::directory)
+            if (is_absolute_path(working_directory) == false || probe_->probe(working_directory) != vcs_path_kind::directory)
             {
                 result.diagnostics.push_back(make_diagnostic(diagnostic_code::path_missing, diagnostic_severity::error, std::u8string { u8"프로젝트 경로를 찾을 수 없습니다." }, project));
                 return result;
@@ -565,7 +565,7 @@ namespace gitman {
         {
             file_diff_result result {};
             const std::u8string_view working_directory { svn_working_directory(project) };
-            if (is_absolute_windows_path(working_directory) == false || probe_->probe(working_directory) != vcs_path_kind::directory)
+            if (is_absolute_path(working_directory) == false || probe_->probe(working_directory) != vcs_path_kind::directory)
             {
                 result.diagnostics.push_back(make_diagnostic(diagnostic_code::path_missing, diagnostic_severity::error, std::u8string { u8"프로젝트 경로를 찾을 수 없습니다." }, project));
                 return result;

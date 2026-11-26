@@ -2,9 +2,15 @@ include(Catch)
 
 # 프로세스 실행 test는 표준 argv 규칙을 쓰는 콘솔 자식이 필요하다. `cmd.exe`는 자체
 # 따옴표 처리를 하므로 대체할 수 없다. test 전용 target이며 install 대상이 아니다.
-add_executable(gitman_process_test_child helpers/process_test_child.cpp)
-target_link_libraries(gitman_process_test_child PRIVATE gitman_project_options)
-gitman_disable_automatic_windows_manifest(gitman_process_test_child)
+# 명령과 출력이 같은 두 판이다 — Windows는 `wmain`, macOS는 POSIX `main`이다.
+if(GITMAN_PLATFORM STREQUAL "windows")
+    add_executable(gitman_process_test_child helpers/process_test_child.cpp)
+    target_link_libraries(gitman_process_test_child PRIVATE gitman_project_options)
+    gitman_disable_automatic_windows_manifest(gitman_process_test_child)
+else()
+    add_executable(gitman_process_test_child helpers/process_test_child_posix.cpp)
+    target_link_libraries(gitman_process_test_child PRIVATE gitman_project_options)
+endif()
 
 # UI 기반 계층의 test(element·tree·상호작용·caption 배치·글꼴·TSF·messaging·
 # 테마·리소스)는 luil 저장소가 갖는다 (ADR-007). 여기에는 gitman의 의미(intent
@@ -15,23 +21,32 @@ gitman_disable_automatic_windows_manifest(gitman_process_test_child)
 # 검증하는 계층과 하는 일 단위다.
 set(gitman_test_files)
 
-gitman_add_source_filter(gitman_test_files "resource"
-    "${GITMAN_GENERATED_LUIL_RESOURCE}"
-    "${GITMAN_GENERATED_RESOURCE}")
+# luil의 .rc 조각은 Windows에만 있다. macOS의 luil은 codicon을 라이브러리에 싣는다.
+if(GITMAN_PLATFORM STREQUAL "windows")
+    gitman_add_source_filter(gitman_test_files "resource"
+        "${GITMAN_GENERATED_LUIL_RESOURCE}"
+        "${GITMAN_GENERATED_RESOURCE}")
+endif()
 
 # test 대역·fixture·UI 도우미다.
 gitman_add_source_filter(gitman_test_files "helpers"
     helpers/discovery_test_doubles.cpp
     helpers/discovery_test_doubles.h
-    helpers/debug_report_mode.cpp
     helpers/document_file_watch.cpp
     helpers/document_file_watch.h
     helpers/function_card_fixture.h
     helpers/git_repository_fixture.cpp
     helpers/git_repository_fixture.h
+    helpers/platform_test_support.h
     helpers/ui_test_support.h
     helpers/vcs_test_doubles.cpp
     helpers/vcs_test_doubles.h)
+
+# Debug CRT의 보고 방식을 바꾸는 MSVC 전용 도우미다.
+if(GITMAN_PLATFORM STREQUAL "windows")
+    gitman_add_source_filter(gitman_test_files "helpers"
+        helpers/debug_report_mode.cpp)
+endif()
 
 gitman_add_source_filter(gitman_test_files "domain"
     dependency_versions_tests.cpp
@@ -65,7 +80,6 @@ gitman_add_source_filter(gitman_test_files "application/documents"
     function_button_document_tests.cpp
     json_project_store_tests.cpp
     path_display_tests.cpp
-    project_path_tests.cpp
     project_registration_tests.cpp
     project_schema_tests.cpp
     version_list_generation_tests.cpp)
@@ -110,19 +124,14 @@ gitman_add_source_filter(gitman_test_files "infrastructure/process"
     secret_masking_tests.cpp
     win32_environment_variable_tests.cpp
     win32_process_launcher_tests.cpp
-    win32_process_runner_tests.cpp
-    win32_text_transcoder_tests.cpp)
+    win32_process_runner_tests.cpp)
 
 gitman_add_source_filter(gitman_test_files "infrastructure/function_buttons"
-    function_cmd_line_tests.cpp
     function_execution_policy_tests.cpp
     function_execution_tests.cpp)
 
 gitman_add_source_filter(gitman_test_files "infrastructure/logging"
     log_file_tests.cpp)
-
-gitman_add_source_filter(gitman_test_files "infrastructure/shell"
-    file_association_tests.cpp)
 
 gitman_add_source_filter(gitman_test_files "presentation/ui"
     element_kinds_tests.cpp
@@ -151,12 +160,29 @@ gitman_add_source_filter(gitman_test_files "presentation/dialogs"
     switch_dialog_tests.cpp)
 
 gitman_add_source_filter(gitman_test_files "platform/host"
-    cmd_target_inspector_tests.cpp
     document_file_watch_tests.cpp
     function_shutdown_tests.cpp
     gitman_delegate_tests.cpp
     gitman_driver_tests.cpp
     operation_result_relay_tests.cpp)
+
+# OS 규칙 자체를 보는 test다. Windows 판은 드라이브·UNC 경로, code page, cmd.exe 명령줄과 배치 파일 조회, 레지스트리
+# 파일 연결을 본다. macOS 판은 같은 계약의 POSIX 구현(경로 해석, Launch Services, 변환 없음)을 본다 (ADR-008).
+if(GITMAN_PLATFORM STREQUAL "windows")
+    gitman_add_source_filter(gitman_test_files "application/documents"
+        project_path_tests.cpp)
+    gitman_add_source_filter(gitman_test_files "infrastructure/process"
+        win32_text_transcoder_tests.cpp)
+    gitman_add_source_filter(gitman_test_files "infrastructure/function_buttons"
+        function_cmd_line_tests.cpp)
+    gitman_add_source_filter(gitman_test_files "infrastructure/shell"
+        file_association_tests.cpp)
+    gitman_add_source_filter(gitman_test_files "platform/host"
+        cmd_target_inspector_tests.cpp)
+else()
+    gitman_add_source_filter(gitman_test_files "platform/macos"
+        macos_platform_tests.cpp)
+endif()
 
 add_executable(gitman_tests ${gitman_test_files})
 add_dependencies(gitman_tests gitman_process_test_child gitman)
@@ -174,7 +200,9 @@ target_link_libraries(gitman_tests
     PRIVATE
         gitman_lib
         Catch2::Catch2WithMain)
-gitman_disable_automatic_windows_manifest(gitman_tests)
+if(GITMAN_PLATFORM STREQUAL "windows")
+    gitman_disable_automatic_windows_manifest(gitman_tests)
+endif()
 
 # ADR-005의 ASan 검증은 messaging component가 luil 소유가 되면서 luil 저장소의
 # `luil_messaging_asan_tests`(luil CI)가 맡는다 (ADR-007 결정 8). gitman 빌드에서는

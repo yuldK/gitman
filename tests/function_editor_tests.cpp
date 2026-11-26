@@ -203,7 +203,7 @@ namespace {
             return controller.make_view_snapshot();
         }
 
-        static constexpr std::u8string_view document_path { function_card_fixture::document_path };
+        inline static const std::u8string document_path { function_card_fixture::document_path };
     };
 
     [[nodiscard]] std::vector<gitman::function_button_entry> entries_of(std::vector<gitman::function_button> buttons)

@@ -5,7 +5,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "helpers/platform_test_support.h"
+
+#if defined(_WIN32)
 #include <windows.h>
+#endif
 
 #include <array>
 #include <chrono>
@@ -201,7 +205,9 @@ namespace {
             for (std::size_t attempt = 0; attempt < 100; ++attempt)
             {
                 error.clear();
-                const std::filesystem::path candidate { base / (L"gitman-store-tests-" + std::to_wstring(token) + L"-" + std::to_wstring(attempt)) };
+                const std::filesystem::path candidate {
+                    base / (u8"gitman-store-tests-" + gitman::test::decimal(static_cast<std::uint64_t>(token)) + u8"-" + gitman::test::decimal(attempt)),
+                };
                 if (std::filesystem::create_directory(candidate, error))
                 {
                     root_ = candidate;
@@ -229,6 +235,7 @@ namespace {
         std::filesystem::path root_ {};
     };
 
+#if defined(_WIN32)
     class scoped_test_handle
     {
     public:
@@ -253,6 +260,7 @@ namespace {
     private:
         HANDLE value_ { INVALID_HANDLE_VALUE };
     };
+#endif
 
     const gitman::diagnostic* find_diagnostic(const std::span<const gitman::diagnostic> diagnostics, const gitman::diagnostic_code code) noexcept
     {
@@ -319,8 +327,8 @@ namespace {
         {
             if (error)
                 return true;
-            const std::wstring name { current->path().filename().wstring() };
-            if (name.starts_with(L".gitman-") && name.ends_with(L".tmp"))
+            const std::u8string name { current->path().filename().u8string() };
+            if (name.starts_with(u8".gitman-") && name.ends_with(u8".tmp"))
                 return true;
         }
         return static_cast<bool>(error);
@@ -682,9 +690,9 @@ TEST_CASE("Project store maps injected commit failures without changing original
 TEST_CASE("Win32 workspace storage creates replaces and detects external changes", "[workspace][store][win32]")
 {
     temporary_directory_fixture fixture {};
-    const std::filesystem::path document_path { fixture.root() / L"workspace.version-list" };
+    const std::filesystem::path document_path { fixture.root() / u8"workspace.version-list" };
     const std::u8string document_path_utf8 { document_path.u8string() };
-    const std::filesystem::path backup_path { document_path.wstring() + L".bak" };
+    const std::filesystem::path backup_path { fixture.root() / u8"workspace.version-list.bak" };
     gitman::win32::workspace_document_file_system file_system {};
     // Win32 통합 test는 실제 경로 해석 구현을 그대로 주입한다.
     const std::unique_ptr<gitman::project_path_resolver> path_resolver { gitman::win32::make_project_path_resolver() };
@@ -732,20 +740,30 @@ TEST_CASE("Win32 workspace storage creates replaces and detects external changes
 TEST_CASE("Win32 workspace storage cleans temporary files after replace failure", "[workspace][store][win32][failure]")
 {
     temporary_directory_fixture fixture {};
-    const std::filesystem::path document_path { fixture.root() / L"locked.version-list" };
-    const std::filesystem::path backup_path { fixture.root() / L"locked.version-list.bak" };
+    const std::filesystem::path document_path { fixture.root() / u8"locked.version-list" };
+    const std::filesystem::path backup_path { fixture.root() / u8"locked.version-list.bak" };
     constexpr std::u8string_view original_bytes { u8"original" };
     constexpr std::u8string_view candidate_bytes { u8"candidate" };
+#if defined(_WIN32)
     write_file_bytes(document_path, original_bytes);
 
     scoped_test_handle locked { CreateFileW(document_path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr) };
     REQUIRE(locked.valid());
+#else
+    // POSIX는 열린 파일도 이름 바꾸기로 교체된다. 교체를 막으려고 문서 자리에 비지 않은 폴더를 둔다 (rename이 EISDIR로 실패).
+    REQUIRE(std::filesystem::create_directory(document_path));
+    write_file_bytes(document_path / u8"inside", original_bytes);
+#endif
 
     gitman::win32::workspace_document_file_system file_system {};
     const gitman::workspace_file_commit_result committed { file_system.atomic_commit(document_path.u8string(), candidate_bytes, true) };
     REQUIRE_FALSE(committed.succeeded());
     REQUIRE(committed.failure == gitman::workspace_file_commit_failure::replace);
+#if defined(_WIN32)
     REQUIRE(u8_equal(read_file_bytes(document_path), original_bytes));
+#else
+    REQUIRE(u8_equal(read_file_bytes(document_path / u8"inside"), original_bytes));
+#endif
     REQUIRE_FALSE(std::filesystem::exists(backup_path));
     REQUIRE_FALSE(has_temporary_artifact(fixture.root()));
 }

@@ -7,6 +7,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace gitman::win32 {
     // luil UI thread에 꽂는 gitman 훅이다 (설계 L3). 예전 `win32_application.cpp`의
@@ -27,9 +28,19 @@ namespace gitman::win32 {
         [[nodiscard]] luil::app_message make_window_placement_message(const luil::win32::window_placement& placement) override;
         [[nodiscard]] bool on_file_dropped(luil::win32::app_host& host, const std::u8string& path) override;
 
+#if defined(__APPLE__)
+        // Finder가 문서를 열라고 보낸 경로다 (Apple Event `odoc`, macOS는 명령줄 대신 이 길로 온다). UI thread에서 불린다.
+        // host가 서기 전(차가운 시작)이면 모아 두었다가 `on_started`가 연다.
+        void open_documents_from_system(const std::vector<std::u8string>& paths);
+#endif
+
     private:
         gitman_driver& driver_;
         std::optional<std::u8string> startup_document_ {};
+#if defined(__APPLE__)
+        luil::win32::app_host* host_ { nullptr };
+        std::vector<std::u8string> pending_documents_ {};
+#endif
     };
 
     // 창 배치 값 변환이다. 두 타입의 필드는 같고 정수 폭만 다르다.

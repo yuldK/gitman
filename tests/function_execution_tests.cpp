@@ -7,7 +7,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <windows.h>
+#include "helpers/platform_test_support.h"
 
 #include <array>
 #include <atomic>
@@ -36,17 +36,7 @@ namespace {
     // 둘로 나뉘므로 사실상 주기 flush가 돌지 않게 한다.
     constexpr std::chrono::milliseconds no_timer_flush { std::chrono::hours { 1 } };
 
-    std::u8string test_child_path()
-    {
-        std::array<wchar_t, MAX_PATH> module_path {};
-        const DWORD length { GetModuleFileNameW(nullptr, module_path.data(), static_cast<DWORD>(module_path.size())) };
-        REQUIRE(length > 0);
-
-        std::filesystem::path path { std::wstring_view { module_path.data(), static_cast<std::size_t>(length) } };
-        path.replace_filename(L"gitman_process_test_child.exe");
-        REQUIRE(std::filesystem::exists(path));
-        return path.u8string();
-    }
+    using gitman::test::test_child_path;
 
     // 풀과 executor가 낸 event를 받은 순서와 시각으로 남긴다. 여러 worker가 함께 부른다.
     class event_recorder

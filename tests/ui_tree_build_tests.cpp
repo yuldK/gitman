@@ -138,7 +138,7 @@ TEST_CASE("The caption row carries the three window buttons", "[ui][tree][captio
     const auto tree { make_tree(1) };
     const luil::ui_element* const caption { find(*tree, luil::ui_element_kind::caption) };
     REQUIRE(caption != nullptr);
-    REQUIRE(caption->bounds().height == gitman::layout_caption_height);
+    REQUIRE(caption->bounds().height == gitman::layout_caption_height());
 
     // 창 버튼 3개는 luil caption이 만든다 (gitman element가 아니다).
     REQUIRE(find(*tree, luil::ui_element_kind::caption_minimize) != nullptr);

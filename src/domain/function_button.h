@@ -317,13 +317,14 @@ namespace gitman {
     };
 
     // 치환이 끝난 `program`을 본다. 절대 경로 → 끝 글자 → 확장자 순서이고 처음 걸린
-    // 까닭 하나를 돌려준다. 통과하면 값이 없다. filesystem은 보지 않는다.
+    // 까닭 하나를 돌려준다. 통과하면 값이 없다. filesystem은 보지 않는다. 끝 글자와 확장자는 Windows에서만 본다
+    // (POSIX는 절대 경로만 본다, ADR-008).
     [[nodiscard]] std::optional<function_program_rejection> check_function_program(std::u8string_view program) noexcept;
     // 진단과 로그에 쓰는 문구다. `program`으로 시작하고 확장자 거부에는 인터프리터 예를 담는다.
     [[nodiscard]] std::u8string function_program_rejection_message(function_program_rejection rejection);
 
     // 치환한 `program`의 파일 이름이 `cmd.exe`인지다(대소문자 무시, 구분자는 `\`와 `/`). 폴더는 보지 않으므로
-    // System32 밖의 사본도 cmd로 본다. 이 판정이 참이면 실행 요청과 표시용 명령줄을 cmd 전용으로 조립한다 (4.3).
+    // System32 밖의 사본도 cmd로 본다. Windows가 아니면 늘 거짓이다. 이 판정이 참이면 실행 요청과 표시용 명령줄을 cmd 전용으로 조립한다 (4.3).
     [[nodiscard]] command_line_syntax function_command_line_syntax(std::u8string_view program) noexcept;
     [[nodiscard]] bool is_cmd_program(std::u8string_view program) noexcept;
 

@@ -463,7 +463,7 @@ namespace gitman {
         // 자동 탐색이라 항상 유효하다.
         std::u8string_view settings_executable_error(const std::u8string_view path) noexcept
         {
-            if (path.empty() || is_absolute_windows_path(path))
+            if (path.empty() || is_absolute_path(path))
                 return u8"";
             return u8"실행 파일 경로는 절대 경로여야 합니다.";
         }
@@ -2083,7 +2083,7 @@ namespace gitman {
         }
         // stage-3 시작 계약이다 (stage-3-plan.md:59). 드라이브 루트 문서의 `${workspaceFolder}\x`처럼
         // 구분자가 겹친 경로도 Windows 경로로는 같은 곳이라 그대로 받는다.
-        if (is_absolute_windows_path(prepared.working_directory.text) == false)
+        if (is_absolute_path(prepared.working_directory.text) == false)
         {
             reject_function_run(card, button, u8"작업 폴더(cwd)가 절대 경로가 아닙니다");
             return std::nullopt;
@@ -3815,11 +3815,11 @@ namespace gitman {
             return {};
 
         std::u8string folder { generate_dialog_->same_folder ? generate_dialog_->scan_root : generate_dialog_->location };
-        while (folder.empty() == false && (folder.back() == u8'\\' || folder.back() == u8'/'))
+        while (folder.empty() == false && is_native_path_separator(folder.back()))
             folder.pop_back();
         if (folder.empty())
             return {};
-        folder.push_back(u8'\\');
+        folder.push_back(native_path_separator);
         folder.append(name);
         folder.append(u8".version-list");
         return folder;
@@ -4053,7 +4053,7 @@ namespace gitman {
     {
         settings_dialog_view dialog {};
         dialog.document_available = document_.has_value();
-        const std::size_t separator { document_path_.find_last_of(u8"\\/") };
+        const std::size_t separator { document_path_.find_last_of(native_path_separators) };
         dialog.workspace_name = separator == std::u8string::npos ? document_path_ : document_path_.substr(separator + 1);
         dialog.active_tab = settings_dialog_->active_tab;
         dialog.document_mode = settings_dialog_->document_mode;
@@ -5509,12 +5509,18 @@ namespace gitman {
     {
         // 배너 우클릭 메뉴다 (T1). 탐색기는 문서 파일을 선택 상태로 열고, VSCode는 문서가
         // 있는 폴더를 workspace로 연다. 두 경로 모두 Windows 원형이라 셸이 그대로 받는다.
-        const std::u8string folder { windows_parent_directory(document_path_) };
+        const std::u8string folder { parent_directory(document_path_) };
         if (document_path_.empty() || folder.empty())
             return {};
 
         std::vector<context_menu_item_view> items {};
-        items.push_back({ .entry = context_menu_entry::open_document_folder, .label = u8"경로를 탐색기로 열기", .target_path = document_path_, .icon = u8"folder-opened" });
+        // 파일 관리자의 이름은 OS의 것이다 (macOS는 Finder, ADR-008).
+#if defined(_WIN32)
+        constexpr std::u8string_view open_folder_label { u8"경로를 탐색기로 열기" };
+#else
+        constexpr std::u8string_view open_folder_label { u8"경로를 Finder에서 열기" };
+#endif
+        items.push_back({ .entry = context_menu_entry::open_document_folder, .label = std::u8string { open_folder_label }, .target_path = document_path_, .icon = u8"folder-opened" });
         items.push_back({ .entry = context_menu_entry::open_document_in_vscode, .label = u8"VSCode로 열기", .target_path = folder, .icon = u8"vscode" });
         // 손으로 고친 문서를 불러오는 길이다 (function-buttons-design 4.9, 2.3.3). 기능 메뉴의 항목과 같은 동작이다.
         items.push_back(reload_menu_item());
@@ -5992,10 +5998,10 @@ namespace gitman {
         if (relative_paths() == false)
             return to_display_path(project.path.original);
         // 문서가 있는 폴더가 기준이다. 문서 경로를 모르면 전체 경로를 그대로 쓴다.
-        const std::u8string_view base { windows_parent_directory(document_path_) };
+        const std::u8string_view base { parent_directory(document_path_) };
         if (base.empty())
             return to_display_path(project.path.original);
-        return to_display_path(relative_windows_path(project.path.original, base));
+        return to_display_path(relative_path(project.path.original, base));
     }
 
     std::size_t logic_controller::visible_card_count() const noexcept
@@ -6482,7 +6488,7 @@ namespace gitman {
             {
                 recent_document_view row {};
                 row.display_name = value.display_name.empty() ? recent_document_display_name(value.path) : value.display_name;
-                row.folder = to_display_path(windows_parent_directory(value.path));
+                row.folder = to_display_path(parent_directory(value.path));
                 row.path = value.path;
                 row.pinned = value.pinned;
                 page.recents.push_back(std::move(row));

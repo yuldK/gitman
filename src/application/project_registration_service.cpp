@@ -77,7 +77,7 @@ namespace gitman {
             resolutions.reserve(selected.size());
             for (const discovery_candidate& candidate : selected)
             {
-                if (candidate.directory_name.empty() || is_absolute_windows_path(candidate.absolute_path) == false)
+                if (candidate.directory_name.empty() || is_absolute_path(candidate.absolute_path) == false)
                 {
                     result.diagnostics.push_back(make_rejection(u8"후보의 경로가 올바르지 않습니다.", candidate.directory_name));
                     resolutions.push_back({});

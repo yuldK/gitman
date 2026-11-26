@@ -86,7 +86,7 @@ namespace gitman::ui {
                 const bool show_open_button { view.empty_state == view_empty_state::no_document };
                 // 탐색 등록의 폴더 dialog가 열리는 자리다. UI thread는 view를 읽지
                 // 않으므로 명령 인자로 실어 보낸다 (설계 L7).
-                std::u8string discovery_start_folder { windows_parent_directory(view.document_path) };
+                std::u8string discovery_start_folder { parent_directory(view.document_path) };
                 auto toolbar { std::make_unique<toolbar_element>(std::move(document_text), show_open_button, view.relative_paths, document_open, std::move(discovery_start_folder)) };
                 toolbar_ = toolbar.get();
                 add_child(std::move(toolbar));
@@ -275,7 +275,7 @@ namespace gitman::ui {
                 const float scale { context.scale > 0.0f ? context.scale : 1.0f };
                 set_bounds(context.slot);
 
-                const float caption_height { layout_caption_height * scale };
+                const float caption_height { layout_caption_height() * scale };
                 const float toolbar_height { layout_toolbar_height * scale };
                 // 배너가 보이면 목록이 그만큼 아래에서 시작한다. 목록·element·logic이
                 // 같은 함수로 계산해야 스크롤 한계와 그리기가 어긋나지 않는다.

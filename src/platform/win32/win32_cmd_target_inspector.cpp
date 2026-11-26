@@ -99,7 +99,7 @@ namespace gitman::win32 {
 
         cmd_target_query decode(const probe_block& block)
         {
-            const auto value { nlohmann::json::parse(block.request.data(), block.request.data() + block.request_bytes) };
+            const auto value = nlohmann::json::parse(block.request.data(), block.request.data() + block.request_bytes);
             cmd_target_query query {};
             query.working_directory = utf8(value.at("directory"));
             query.argument = value.at("argument").get<std::size_t>();

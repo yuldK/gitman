@@ -5,8 +5,10 @@
 *.h text eol=crlf
 *.json text eol=crlf
 *.md text eol=crlf
+*.mm text eol=crlf
 *.ps1 text eol=crlf
 *.rc text eol=crlf
+*.version-list text eol=crlf
 *.xml text eol=crlf
 CMakeLists.txt text eol=crlf
 .clang-format text eol=crlf

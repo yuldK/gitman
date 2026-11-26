@@ -1,5 +1,7 @@
 #include "presentation/log_presentation.h"
 
+#include "domain/calendar_time.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -52,7 +54,7 @@ namespace gitman {
     {
         const std::time_t seconds { std::chrono::system_clock::to_time_t(time) };
         std::tm parts {};
-        if (localtime_s(&parts, &seconds) != 0)
+        if (local_calendar_time(seconds, parts) == false)
             return std::u8string { u8"--:--:--" };
 
         char text[16] {};

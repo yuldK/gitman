@@ -8,7 +8,7 @@ namespace gitman {
     {
         const float factor { scale > 0.0f ? scale : 1.0f };
         list_layout layout {};
-        layout.content_top = (layout_caption_height + layout_toolbar_height + (has_notice ? layout_notice_height() : 0.0f)) * factor;
+        layout.content_top = (layout_caption_height() + layout_toolbar_height + (has_notice ? layout_notice_height() : 0.0f)) * factor;
         float available { window_height - layout.content_top };
         if (available < 0.0f)
             available = 0.0f;

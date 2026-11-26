@@ -76,7 +76,11 @@ namespace gitman::ui {
                     std::make_unique<luil::button_element>(
                         ui_element_id { kind_local_changes_open_explorer, item_owner_value(index) }, luil::button_config { .glyph = codicons::icon_folder_opened }),
                 };
+#if defined(_WIN32)
                 explorer->set_tooltip(u8"탐색기에서 열기");
+#else
+                explorer->set_tooltip(u8"Finder에서 보기");
+#endif
                 explorer->set_action(ui_trigger::left_click, make_app_command_click(app_command::open_in_explorer_select, row.absolute_path));
                 explorer->set_tab_stop(false);
                 open_explorer_ = explorer.get();

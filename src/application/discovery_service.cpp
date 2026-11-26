@@ -9,11 +9,7 @@ namespace gitman {
     namespace {
         std::u8string join_child_path(const std::u8string_view directory, const std::u8string_view name)
         {
-            std::u8string joined { directory };
-            if (joined.empty() == false && joined.back() != u8'\\' && joined.back() != u8'/')
-                joined.push_back(u8'\\');
-            joined.append(name);
-            return joined;
+            return join_native_path(directory, name);
         }
 
         diagnostic make_discovery_diagnostic(const diagnostic_code code, const diagnostic_severity severity, std::u8string message)
@@ -67,7 +63,7 @@ namespace gitman {
         {
             discovery_result result {};
 
-            if (is_absolute_windows_path(scan_root) == false)
+            if (is_absolute_path(scan_root) == false)
             {
                 result.diagnostics.push_back(make_discovery_diagnostic(diagnostic_code::discovery_root_unavailable, diagnostic_severity::error, u8"탐색 루트는 절대 경로여야 합니다."));
                 return result;

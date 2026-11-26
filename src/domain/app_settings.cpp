@@ -1,5 +1,7 @@
 #include "domain/app_settings.h"
 
+#include "domain/calendar_time.h"
+#include "domain/path_syntax.h"
 #include "domain/project.h"
 
 #include <algorithm>
@@ -12,7 +14,7 @@ namespace gitman {
     namespace {
         constexpr bool is_path_separator(const char8_t value) noexcept
         {
-            return value == u8'\\' || value == u8'/';
+            return is_native_path_separator(value);
         }
 
         constexpr char8_t ascii_lower(const char8_t value) noexcept
@@ -27,7 +29,7 @@ namespace gitman {
         {
             while (path.empty() == false && is_path_separator(path.back()))
                 path.remove_suffix(1);
-            const std::size_t separator { path.find_last_of(u8"\\/") };
+            const std::size_t separator { path.find_last_of(native_path_separators) };
             if (separator == std::u8string_view::npos)
                 return path;
             return path.substr(separator + 1);
@@ -51,10 +53,10 @@ namespace gitman {
         std::u8string key {};
         key.reserve(path.size());
         for (const char8_t value : path)
-            key.push_back(is_path_separator(value) ? u8'\\' : ascii_lower(value));
+            key.push_back(is_path_separator(value) ? native_path_separator : ascii_lower(value));
 
-        // 뿌리(`C:\`)까지 지워 버리지 않도록 마지막 구분자 하나만 정리한다.
-        while (key.size() > 3 && key.back() == u8'\\')
+        // 뿌리(`C:\`, `/`)까지 지워 버리지 않도록 마지막 구분자 하나만 정리한다.
+        while (key.size() > native_root_length && key.back() == native_path_separator)
             key.pop_back();
         return key;
     }
@@ -220,7 +222,7 @@ namespace gitman {
     {
         const std::time_t seconds { std::chrono::system_clock::to_time_t(time) };
         std::tm parts {};
-        if (gmtime_s(&parts, &seconds) != 0)
+        if (utc_calendar_time(seconds, parts) == false)
             return {};
 
         char text[32] {};

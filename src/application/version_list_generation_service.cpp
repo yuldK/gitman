@@ -72,7 +72,7 @@ namespace gitman {
         try
         {
             version_list_generation_result result {};
-            if (is_absolute_windows_path(scan_root) == false || is_absolute_windows_path(document_path) == false || ends_with_document_extension(document_path) == false)
+            if (is_absolute_path(scan_root) == false || is_absolute_path(document_path) == false || ends_with_document_extension(document_path) == false)
             {
                 result.diagnostics.push_back(make_generation_diagnostic(
                     diagnostic_code::generation_request_invalid, diagnostic_severity::error, u8"스캔 폴더와 출력 문서는 절대 경로여야 하고 출력 문서는 .version-list로 끝나야 합니다.", document_path));

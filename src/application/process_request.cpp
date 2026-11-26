@@ -60,7 +60,7 @@ namespace gitman {
             }
             // PATH 탐색과 확장자 추론을 하지 않으므로 상대 경로는 호출자의 현재 디렉터리에
             // 따라 다른 프로그램을 실행할 수 있다. 따라서 절대 경로만 허용한다.
-            if (is_absolute_windows_path(executable) == false)
+            if (is_absolute_path(executable) == false)
                 diagnostics.push_back(make_invalid_request(u8"실행 파일은 절대 경로여야 합니다: " + executable));
         }
 
@@ -76,7 +76,7 @@ namespace gitman {
                 diagnostics.push_back(make_invalid_request(u8"작업 디렉터리 경로에 NUL 문자를 포함할 수 없습니다."));
                 return;
             }
-            if (is_absolute_windows_path(working_directory) == false)
+            if (is_absolute_path(working_directory) == false)
                 diagnostics.push_back(make_invalid_request(u8"작업 디렉터리는 절대 경로여야 합니다: " + working_directory));
         }
 

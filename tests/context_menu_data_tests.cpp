@@ -115,6 +115,9 @@ namespace {
         case gitman::context_menu_entry::edit_functions:
             // 예전 표에는 없었다. T12에서 배너 메뉴에 붙은 `기능 관리…`의 글리프다 (기능 메뉴의 항목과 같다).
             return luil::codicons::icon_gear;
+        default:
+            // 기능 항목은 예전 표에 없었다. 이 test는 예전 항목만 견준다.
+            break;
         }
         return luil::codicons::icon_question;
     }

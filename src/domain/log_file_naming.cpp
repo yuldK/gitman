@@ -1,5 +1,8 @@
 #include "domain/log_file_naming.h"
 
+#include "domain/calendar_time.h"
+#include "domain/path_syntax.h"
+
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -13,7 +16,7 @@ namespace gitman {
 
         constexpr bool is_path_separator(const char8_t value) noexcept
         {
-            return value == u8'\\' || value == u8'/';
+            return is_native_path_separator(value);
         }
 
         constexpr bool is_ascii_letter(const char8_t value) noexcept
@@ -208,7 +211,7 @@ namespace gitman {
     {
         // 이름 앞에 `.`을 붙여 탐색기에서 문서·저장소 폴더 사이에 섞이지 않고 맨
         // 앞에 모이도록 한다 (2026-08-22 사용자 지시).
-        const std::size_t separator { document_path.find_last_of(u8"\\/") };
+        const std::size_t separator { document_path.find_last_of(native_path_separators) };
         std::u8string result { separator == std::u8string_view::npos ? std::u8string {} : std::u8string { document_path.substr(0, separator + 1) } };
         result.push_back(u8'.');
         result.append(separator == std::u8string_view::npos ? document_path : document_path.substr(separator + 1));
@@ -300,7 +303,7 @@ namespace gitman {
     {
         const std::time_t seconds { std::chrono::system_clock::to_time_t(time) };
         std::tm parts {};
-        if (localtime_s(&parts, &seconds) != 0)
+        if (local_calendar_time(seconds, parts) == false)
             return std::u8string { u8"log.log" };
 
         char text[32] {};
@@ -322,7 +325,7 @@ namespace gitman {
     {
         const std::time_t seconds { std::chrono::system_clock::to_time_t(entry.time) };
         std::tm parts {};
-        bool have_time { localtime_s(&parts, &seconds) == 0 };
+        bool have_time { local_calendar_time(seconds, parts) };
         const auto milliseconds {
             std::chrono::duration_cast<std::chrono::milliseconds>(entry.time.time_since_epoch()) % std::chrono::seconds { 1 },
         };

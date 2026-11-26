@@ -1,5 +1,7 @@
 #include "domain/utf8_text.h"
+#if defined(_WIN32)
 #include "platform/win32/utf8.h"
+#endif
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -7,6 +9,8 @@
 #include <optional>
 #include <string>
 
+// UTF-16 경계(`platform/win32/utf8.h`)는 Windows에만 있다.
+#if defined(_WIN32)
 TEST_CASE("UTF-8 paths round-trip through UTF-16 without loss", "[utf8]")
 {
     const std::u8string original = u8"E:\\작업 폴더\\확장 문자 😀\\repo";
@@ -35,6 +39,7 @@ TEST_CASE("Invalid UTF input returns a structured error", "[utf8]")
     REQUIRE(narrow.error.has_value());
     REQUIRE(narrow.error->kind == gitman::win32::utf_conversion_error_kind::invalid_input);
 }
+#endif
 
 namespace {
     // 잘못된 UTF-8을 만들려면 바이트를 직접 써야 한다. `u8'¸'` 같은 문자 상수는
@@ -108,6 +113,7 @@ TEST_CASE("UTF-8 decoding always advances", "[utf8][domain]")
     REQUIRE(broken.length == 1u);
 }
 
+#if defined(_WIN32)
 TEST_CASE("Surrogate pairs from WM_CHAR merge into one codepoint", "[utf8][win32]")
 {
     std::optional<char16_t> pending {};
@@ -140,3 +146,4 @@ TEST_CASE("Unpaired surrogates are dropped instead of becoming broken text", "[u
     REQUIRE(gitman::win32::merge_utf16_code_unit(pending, static_cast<char16_t>(0xD83Du)).has_value() == false);
     REQUIRE(gitman::win32::merge_utf16_code_unit(pending, static_cast<char16_t>(0xDE00u)) == U'\U0001F600');
 }
+#endif

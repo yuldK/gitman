@@ -11,9 +11,43 @@ $utf8 = [System.Text.UTF8Encoding]::new($false, $true)
 # worktrees는 도구가 만든 임시 작업 트리(체크아웃)라 원본과 같은 파일이 다시 들어 있다.
 # 원본을 검사하면 충분하므로 제외한다.
 $excluded_directories = @('.git', '.vs', 'bin', 'build', 'third_party', 'vcpkg_installed', 'worktrees')
-$checked_extensions = @('.cmake', '.cpp', '.h', '.json', '.md', '.ps1', '.rc', '.version-list', '.xml')
+$checked_extensions = @('.cmake', '.cpp', '.h', '.json', '.md', '.mm', '.ps1', '.rc', '.version-list', '.xml')
 $special_names = @('.clang-format', '.clang-tidy', '.editorconfig', '.gitattributes', '.gitignore', 'CMakeLists.txt')
 $errors = [System.Collections.Generic.List[string]]::new()
+
+# nlohmann/json을 값 하나로 중괄호 초기화하는 자리를 찾는다 (luil의 같은 검사, ADR-008).
+# `json x { y }`·`auto x { j }`는 MSVC에서 복사지만 clang에서는 initializer_list 생성자가 이겨 원소 하나짜리 배열 `[y]`가 된다.
+# 형이 글자로 보이는 자리만 잡는다 — `json o { { "k", v } }`(객체)와 `json x {}`는 걸리지 않는다. `//` 뒤의 글은 보지 않는다.
+$json_brace_patterns = @(
+    '(?<![\w:])(?:nlohmann::)?(?:ordered_)?json\s+[A-Za-z_]\w*\s*\{\s*[^\s{}]',
+    '\bauto\s+[A-Za-z_]\w*\s*\{\s*(?:nlohmann::)?(?:ordered_)?json\s*(?:::|\{|\()'
+)
+
+function Add-JsonBraceErrors {
+    param(
+        [Parameter(Mandatory)]
+        [string]$text,
+
+        [Parameter(Mandatory)]
+        [string]$relative,
+
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [System.Collections.Generic.List[string]]$errors
+    )
+
+    foreach ($pattern in $json_brace_patterns) {
+        foreach ($match in [regex]::Matches($text, $pattern)) {
+            $line_start = if ($match.Index -gt 0) { $text.LastIndexOf("`n", $match.Index - 1) + 1 } else { 0 }
+            if ($text.Substring($line_start, $match.Index - $line_start).Contains('//')) {
+                continue
+            }
+            $line_number = 1 + ([regex]::Matches($text.Substring(0, $match.Index), "`n")).Count
+            $errors.Add(
+                "$relative`:$line_number`: Brace-initializing a nlohmann::json from one value makes a one-element array on clang; use '='.")
+        }
+    }
+}
 
 function Add-MultilineBraceClosureErrors {
     param(
@@ -185,6 +219,9 @@ foreach ($file in $files) {
         $errors.Add("$relative`: Trailing whitespace found.")
     }
 
+    if ($file.Extension -in @('.cpp', '.h', '.mm')) {
+        Add-JsonBraceErrors -text $text -relative $relative -errors $errors
+    }
     if ($file.Extension -in @('.cpp', '.h')) {
         if ($text -match 'template[ \t]*<[^\r\n]+>[ \t]+\S') {
             $errors.Add("$relative`: A template declaration and its signature must be on separate lines.")

@@ -74,7 +74,7 @@ namespace gitman {
 
             if (had_svn_switch_targets || project.svn_switch_targets.empty() == false)
             {
-                json targets { json::array() };
+                json targets = json::array();
                 for (const std::u8string& target : project.svn_switch_targets)
                     targets.push_back(as_string(target));
                 value["svn_switch_targets"] = std::move(targets);
@@ -97,7 +97,7 @@ namespace gitman {
                 return;
             }
 
-            json value { had_settings ? *existing : json::object() };
+            json value = had_settings ? *existing : json::object();
             const auto set_or_erase = [&value](const char* const key, const auto& field, const auto& to_json) {
                 if (field.has_value())
                     value[key] = to_json(*field);
@@ -135,7 +135,7 @@ namespace gitman {
                 return;
             }
 
-            json value { had_appearance ? *existing : json::object() };
+            json value = had_appearance ? *existing : json::object();
             if (appearance.theme.has_value())
                 value["theme"] = as_string(theme_preference_name(*appearance.theme));
             else
@@ -164,7 +164,7 @@ namespace gitman {
                 return;
             }
 
-            json value { had_fonts ? *existing : json::object() };
+            json value = had_fonts ? *existing : json::object();
             if (fonts.ui_family.has_value())
                 value["ui"] = as_string(*fonts.ui_family);
             else
@@ -188,7 +188,7 @@ namespace gitman {
                 return;
 
             const auto existing { root.find("window") };
-            json value { existing != root.end() && existing->is_object() ? *existing : json::object() };
+            json value = existing != root.end() && existing->is_object() ? *existing : json::object();
             value["x"] = placement->x;
             value["y"] = placement->y;
             value["width"] = placement->width;
@@ -414,7 +414,7 @@ namespace gitman {
                 return json::object();
 
             const std::string_view source_bytes { as_bytes(shadow_source_json) };
-            json root { json::parse(source_bytes.begin(), source_bytes.end(), nullptr, false) };
+            json root = json::parse(source_bytes.begin(), source_bytes.end(), nullptr, false);
             if (root.is_discarded() || root.is_object() == false)
                 return json::object();
             return root;
@@ -437,9 +437,9 @@ namespace gitman {
         serialized_workspace_document serialize_workspace_document(const workspace_document& document, const std::u8string_view document_path, const std::u8string_view shadow_source_json,
             const std::span<const std::size_t> project_source_indices, project_path_resolver& path_resolver)
         {
-            json root { shadow_root(shadow_source_json) };
+            json root = shadow_root(shadow_source_json);
             std::unordered_map<std::string, json> templates { project_templates(root, project_source_indices) };
-            json projects { json::array() };
+            json projects = json::array();
             for (const project_definition& project : document.projects)
             {
                 const std::string id { as_string(project.id.value) };

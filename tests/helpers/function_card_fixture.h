@@ -3,6 +3,7 @@
 // 카드 기능 열과 기능 메뉴 test(function-buttons-design T9)가 함께 쓰는 도우미다. 기능 버튼 절이 든 문서를 연
 // logic controller에서 view snapshot을 받아 실제 tree를 짓는다 — 카드 view(판정 결과)와 element가 한 경로를 지난다.
 
+#include "helpers/platform_test_support.h"
 #include "helpers/ui_test_support.h"
 
 #include "application/cancellation_registry.h"
@@ -52,7 +53,7 @@ namespace gitman::testing {
         project_definition project {};
         project.id.value = id;
         project.display_name = id;
-        project.path.original = std::u8string { u8"C:\\work\\" } + std::u8string { id };
+        project.path.original = test::native_path(std::u8string { u8"C:\\work\\" } + std::u8string { id });
         project.path.normalized = project.path.original;
         // 문서를 읽을 때 resolver가 채우는 값이다. `${projectRoot}`(기본 cwd)를 쓰는 기능이 활성이려면 필요하다.
         project.path.state = configured_path_state::available;
@@ -65,7 +66,7 @@ namespace gitman::testing {
         function_button button {};
         button.id = id;
         button.label = label;
-        button.program = u8"C:\\Tools\\run.exe";
+        button.program = test::native_path(u8"C:\\Tools\\run.exe");
         if (placement.has_value())
             button.placement = std::u8string { *placement };
         return button;
@@ -196,7 +197,7 @@ namespace gitman::testing {
             return *view->context_menu;
         }
 
-        static constexpr std::u8string_view document_path { u8"C:\\work\\projects.version-list" };
+        inline static const std::u8string document_path { test::native_path(u8"C:\\work\\projects.version-list") };
     };
 
     // 카드 메뉴·기능 메뉴의 기능 항목 수다.

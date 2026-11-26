@@ -159,12 +159,109 @@ namespace gitman {
         return result;
     }
 
+    bool is_absolute_path(const std::u8string_view path) noexcept
+    {
+#if defined(_WIN32)
+        return is_absolute_windows_path(path);
+#else
+        return path.empty() == false && path.front() == u8'/';
+#endif
+    }
+
+    std::u8string_view parent_directory(const std::u8string_view path) noexcept
+    {
+#if defined(_WIN32)
+        return windows_parent_directory(path);
+#else
+        std::size_t end { path.size() };
+        while (end > 0 && path[end - 1] == u8'/')
+            --end;
+        while (end > 0 && path[end - 1] != u8'/')
+            --end;
+        while (end > 1 && path[end - 1] == u8'/')
+            --end;
+        if (end == 0)
+            return {};
+        return path.substr(0, end);
+#endif
+    }
+
+    std::u8string relative_path(const std::u8string_view path, const std::u8string_view base_directory)
+    {
+#if defined(_WIN32)
+        return relative_windows_path(path, base_directory);
+#else
+        if (is_absolute_path(path) == false || is_absolute_path(base_directory) == false)
+            return std::u8string { path };
+
+        const auto split = [](const std::u8string_view value) {
+            std::vector<std::u8string_view> components {};
+            std::size_t index { 0 };
+            while (index < value.size())
+            {
+                while (index < value.size() && value[index] == u8'/')
+                    ++index;
+                const std::size_t begin { index };
+                while (index < value.size() && value[index] != u8'/')
+                    ++index;
+                if (index == begin)
+                    continue;
+                const std::u8string_view component { value.substr(begin, index - begin) };
+                if (component == u8".")
+                    continue;
+                if (component == u8".." && components.empty() == false && components.back() != u8"..")
+                {
+                    components.pop_back();
+                    continue;
+                }
+                components.push_back(component);
+            }
+            return components;
+        };
+        const std::vector<std::u8string_view> path_components { split(path) };
+        const std::vector<std::u8string_view> base_components { split(base_directory) };
+
+        std::size_t common { 0 };
+        while (common < path_components.size() && common < base_components.size() && path_components[common] == base_components[common])
+            ++common;
+
+        std::u8string result {};
+        for (std::size_t index = common; index < base_components.size(); ++index)
+        {
+            if (result.empty() == false)
+                result.push_back(u8'/');
+            result.append(u8"..");
+        }
+        for (std::size_t index = common; index < path_components.size(); ++index)
+        {
+            if (result.empty() == false)
+                result.push_back(u8'/');
+            result.append(path_components[index]);
+        }
+        if (result.empty())
+            return std::u8string { u8"." };
+        return result;
+#endif
+    }
+
+    std::u8string join_native_path(const std::u8string_view directory, const std::u8string_view name)
+    {
+        std::u8string result { directory };
+        if (result.empty() == false && is_native_path_separator(result.back()) == false)
+            result.push_back(native_path_separator);
+        result.append(name);
+        return result;
+    }
+
     std::u8string to_display_path(const std::u8string_view path)
     {
         std::u8string result { path };
+#if defined(_WIN32)
         for (char8_t& value : result)
             if (value == u8'\\')
                 value = u8'/';
+#endif
+        // POSIX의 `\`는 이름의 글자라 그대로 보인다.
         return result;
     }
 } // namespace gitman

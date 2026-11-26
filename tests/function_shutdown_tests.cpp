@@ -11,7 +11,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <windows.h>
+#include "helpers/platform_test_support.h"
 
 #include <array>
 #include <chrono>
@@ -35,17 +35,7 @@ namespace {
     constexpr std::u8string_view conflict_notice { u8"문서가 밖에서 바뀌어 저장하지 않았습니다. 문서 다시 읽기로 불러오십시오." };
     constexpr std::u8string_view reload_failed_notice { u8"문서를 다시 읽지 못해 지금 문서를 그대로 둡니다." };
 
-    std::u8string test_child_path()
-    {
-        std::array<wchar_t, MAX_PATH> module_path {};
-        const DWORD length { GetModuleFileNameW(nullptr, module_path.data(), static_cast<DWORD>(module_path.size())) };
-        REQUIRE(length > 0);
-
-        std::filesystem::path path { std::wstring_view { module_path.data(), static_cast<std::size_t>(length) } };
-        path.replace_filename(L"gitman_process_test_child.exe");
-        REQUIRE(std::filesystem::exists(path));
-        return path.u8string();
-    }
+    using gitman::test::test_child_path;
 
     // `gitman_driver_tests.cpp`의 조립과 같다. 창 없이 luil의 headless `app_host`에 driver를 꽂는다.
     struct reload_harness

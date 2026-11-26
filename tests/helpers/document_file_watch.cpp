@@ -1,6 +1,10 @@
 #include "helpers/document_file_watch.h"
 
+#if defined(_WIN32)
 #include <windows.h>
+#else
+#include <sys/stat.h>
+#endif
 
 #include <filesystem>
 #include <fstream>
@@ -10,6 +14,7 @@
 namespace gitman::testing {
     document_file_stamp stamp_document_file(const std::u8string& path)
     {
+#if defined(_WIN32)
         // `std::filesystem::file_size`·`last_write_time`도 안에서 문서를 잠깐 열어 교체와 겹친다(실측).
         // 찾기 API는 부모 디렉터리만 열고 그 항목을 읽는다. rename 교체는 새 항목을 만들므로 항목의 크기·시각이 곧 새 파일의 것이다.
         WIN32_FIND_DATAW found {};
@@ -21,6 +26,15 @@ namespace gitman::testing {
         const std::uint64_t size { (static_cast<std::uint64_t>(found.nFileSizeHigh) << 32u) | found.nFileSizeLow };
         const std::uint64_t written { (static_cast<std::uint64_t>(found.ftLastWriteTime.dwHighDateTime) << 32u) | found.ftLastWriteTime.dwLowDateTime };
         return { true, size, written };
+#else
+        // POSIX의 `stat`은 파일을 열지 않는다. rename 교체는 새 inode라 시각이 같아도 번호로 갈린다.
+        struct stat info {};
+        const std::string text { path.begin(), path.end() };
+        if (::stat(text.c_str(), &info) != 0)
+            return {};
+        const std::uint64_t modified { static_cast<std::uint64_t>(info.st_mtimespec.tv_sec) * 1'000'000'000u + static_cast<std::uint64_t>(info.st_mtimespec.tv_nsec) };
+        return { true, static_cast<std::uint64_t>(info.st_size), modified * 31u + static_cast<std::uint64_t>(info.st_ino) };
+#endif
     }
 
     bool wait_for_document_replacement(const std::u8string& path, const document_file_stamp& before, const std::chrono::milliseconds limit)

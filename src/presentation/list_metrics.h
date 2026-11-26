@@ -3,6 +3,7 @@
 #include "luil/ui/caption_metrics.h"
 #include "luil/ui/font_scale.h"
 #include "luil/ui/layout_metrics.h"
+#include "luil/ui/ui_platform.h"
 
 #include <cmath>
 #include <cstddef>
@@ -23,7 +24,13 @@ namespace gitman {
         return luil::scaled_font_size(size) - size;
     }
 
-    inline constexpr float layout_caption_height { static_cast<float>(luil::default_caption_ui_metrics.height) };
+    // 창 caption을 앱이 그리는 플랫폼(Windows)의 caption 높이다. 시스템이 제목 막대를 그리는 플랫폼(macOS)에서는 luil의
+    // `caption_element`가 자리를 차지하지 않으므로 0이다 (`ui_platform::window_caption`). host가 logic thread를 세우기 전에
+    // 플랫폼을 정하므로 두 thread가 같은 값을 읽는다.
+    [[nodiscard]] inline float layout_caption_height() noexcept
+    {
+        return luil::current_ui_platform().window_caption ? static_cast<float>(luil::default_caption_ui_metrics.height) : 0.0f;
+    }
     inline constexpr float layout_toolbar_height { 40.0f };
     // notice 배너의 높이다. 배너가 보이면 목록이 그만큼 아래에서 시작한다.
     // 100%에서 22.0이고, 배너 label(12)이 시스템 글자 크기만큼 자란다.

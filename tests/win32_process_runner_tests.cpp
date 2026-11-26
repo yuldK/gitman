@@ -1,8 +1,12 @@
 #include "platform/win32/win32_process_runner.h"
 
+#include "helpers/platform_test_support.h"
+
 #include <catch2/catch_test_macros.hpp>
 
+#if defined(_WIN32)
 #include <windows.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -43,27 +47,7 @@ namespace {
         std::vector<gitman::process_output_record> records {};
     };
 
-    // 도우미는 test 실행 파일과 같은 출력 디렉터리에 만들어진다. 경로를 compile
-    // definition으로 넘기면 backslash 이스케이프 문제가 생기므로 runtime에 찾는다.
-    std::u8string test_child_path()
-    {
-        std::array<wchar_t, MAX_PATH> module_path {};
-        const DWORD length { GetModuleFileNameW(nullptr, module_path.data(), static_cast<DWORD>(module_path.size())) };
-        REQUIRE(length > 0);
-
-        std::filesystem::path path { std::wstring_view { module_path.data(), static_cast<std::size_t>(length) } };
-        path.replace_filename(L"gitman_process_test_child.exe");
-        REQUIRE(std::filesystem::exists(path));
-        return path.u8string();
-    }
-
-    std::u8string windows_directory()
-    {
-        std::array<wchar_t, MAX_PATH> buffer {};
-        const UINT length { GetSystemWindowsDirectoryW(buffer.data(), static_cast<UINT>(buffer.size())) };
-        REQUIRE(length > 0);
-        return std::filesystem::path { std::wstring_view { buffer.data(), length } }.u8string();
-    }
+    using gitman::test::test_child_path;
 
     class temporary_directory_fixture
     {
@@ -79,10 +63,18 @@ namespace {
             {
                 error.clear();
                 // 공백과 한글이 포함된 이름으로 경로 처리도 함께 검증한다.
-                const std::filesystem::path candidate { base / (L"gitman 프로세스 test-" + std::to_wstring(token) + L"-" + std::to_wstring(attempt)) };
+                const std::filesystem::path candidate {
+                    base / (u8"gitman 프로세스 test-" + gitman::test::decimal(static_cast<std::uint64_t>(token)) + u8"-" + gitman::test::decimal(attempt)),
+                };
                 if (std::filesystem::create_directory(candidate, error))
                 {
+                    // macOS의 임시 폴더는 `/var` → `/private/var` 링크 아래다. 자식이 보고하는 작업 폴더(`getcwd`)는 링크를
+                    // 푼 경로이므로 견주기 쉽게 처음부터 푼다.
+                    #if defined(_WIN32)
                     root_ = candidate;
+#else
+                    root_ = std::filesystem::canonical(candidate);
+#endif
                     break;
                 }
             }
@@ -109,8 +101,8 @@ namespace {
         std::filesystem::path root_ {};
     };
 
-    // 도우미의 `emit-bytes`에 넘길 hex 문자열을 만든다.
-    std::u8string to_hex(const std::string_view bytes)
+    // 도우미의 `emit-bytes`에 넘길 hex 문자열을 만든다. 활성 code page test(Windows)만 쓴다.
+    [[maybe_unused]] std::u8string to_hex(const std::string_view bytes)
     {
         constexpr std::u8string_view digits { u8"0123456789ABCDEF" };
         std::u8string text {};
@@ -123,6 +115,7 @@ namespace {
         return text;
     }
 
+#if defined(_WIN32)
     // 활성 code page로 인코딩한 byte를 만든다. code page가 UTF-8이면 UTF-8 byte가 되어
     // 같은 test가 두 환경에서 모두 의미를 갖는다.
     std::optional<std::string> to_active_code_page(const std::wstring_view text)
@@ -136,13 +129,14 @@ namespace {
             return std::nullopt;
         return bytes;
     }
+#endif
 
     struct runner_fixture
     {
         runner_fixture()
             : runner { gitman::win32::make_process_runner() }
             , child { test_child_path() }
-            , working_directory { windows_directory() }
+            , working_directory { gitman::test::system_directory() }
         {
             REQUIRE(runner != nullptr);
         }
@@ -257,7 +251,7 @@ TEST_CASE("Environment overrides set remove and inherit variables", "[win32][pro
 {
     const runner_fixture fixture {};
     const gitman::process_cancellation_token token {};
-    REQUIRE(SetEnvironmentVariableW(L"GITMAN_PARENT_VARIABLE", L"parent") != FALSE);
+    REQUIRE(gitman::test::set_environment_variable(u8"GITMAN_PARENT_VARIABLE", u8"parent"));
 
     recording_sink inherited {};
     const gitman::process_result inherited_result { fixture.runner->run(fixture.request({ u8"echo-env", u8"GITMAN_PARENT_VARIABLE" }), &inherited, token) };
@@ -290,7 +284,7 @@ TEST_CASE("Environment overrides set remove and inherit variables", "[win32][pro
     REQUIRE(survived.records.size() == 1);
     REQUIRE(survived.records[0].text == u8"parent");
 
-    SetEnvironmentVariableW(L"GITMAN_PARENT_VARIABLE", nullptr);
+    gitman::test::set_environment_variable(u8"GITMAN_PARENT_VARIABLE", std::nullopt);
 }
 
 TEST_CASE("Large output is captured without deadlocking", "[win32][process][runner][output]")
@@ -389,6 +383,8 @@ TEST_CASE("Characters split across pipe reads stay intact", "[win32][process][ru
     REQUIRE_FALSE(sink.records[0].replaced_invalid_bytes);
 }
 
+#if defined(_WIN32)
+// 활성 code page는 Windows의 것이다. macOS의 출력은 UTF-8이고 fallback transcoder는 아무것도 바꾸지 않는다.
 TEST_CASE("Active code page output is recovered when the fallback is requested", "[win32][process][runner][encoding]")
 {
     const runner_fixture fixture {};
@@ -433,6 +429,24 @@ TEST_CASE("Active code page output is replaced without the fallback", "[win32][p
     REQUIRE_FALSE(sink.records[0].transcoded_from_active_code_page);
     REQUIRE(sink.records[0].text != u8"한글 상태");
 }
+#else
+TEST_CASE("Invalid bytes are replaced even when the fallback is requested", "[process][runner][encoding]")
+{
+    const runner_fixture fixture {};
+    const gitman::process_cancellation_token token {};
+
+    // CP949의 "한글"이다. macOS에는 활성 code page가 없어 변환하지 않고 U+FFFD로 대체한다.
+    recording_sink sink {};
+    gitman::process_request request { fixture.request({ u8"emit-bytes", u8"C7D1B1DB0A" }) };
+    request.text_encoding = gitman::process_text_encoding::active_code_page_fallback;
+    const gitman::process_result result { fixture.runner->run(request, &sink, token) };
+
+    REQUIRE(result.succeeded());
+    REQUIRE(sink.records.size() == 1);
+    REQUIRE(sink.records[0].replaced_invalid_bytes);
+    REQUIRE_FALSE(sink.records[0].transcoded_from_active_code_page);
+}
+#endif
 
 TEST_CASE("The fallback leaves valid UTF-8 output untouched", "[win32][process][runner][encoding]")
 {
@@ -478,12 +492,12 @@ TEST_CASE("Missing executables report a start failure", "[win32][process][runner
 
     recording_sink sink {};
     gitman::process_request request { fixture.request({ u8"exit", u8"0" }) };
-    request.executable = fixture.working_directory + u8"/gitman-missing-child.exe";
+    request.executable = fixture.working_directory + u8"/gitman-missing-child" + std::u8string { gitman::test::executable_suffix };
     const gitman::process_result result { fixture.runner->run(request, &sink, token) };
 
     REQUIRE(result.completion == gitman::process_completion::start_failed);
     REQUIRE(result.native_error.has_value());
-    REQUIRE(*result.native_error == ERROR_FILE_NOT_FOUND);
+    REQUIRE(*result.native_error == gitman::test::file_not_found_error);
     REQUIRE(result.diagnostics.size() == 1);
     REQUIRE(result.diagnostics.front().code == gitman::diagnostic_code::process_start_failed);
     REQUIRE(result.has_errors());
@@ -498,7 +512,7 @@ TEST_CASE("Invalid requests never start a process", "[win32][process][runner][fa
 
     recording_sink sink {};
     gitman::process_request request { fixture.request({ u8"exit", u8"0" }) };
-    request.executable = u8"gitman_process_test_child.exe";
+    request.executable = u8"gitman_process_test_child" + std::u8string { gitman::test::executable_suffix };
     const gitman::process_result result { fixture.runner->run(request, &sink, token) };
 
     REQUIRE(result.completion == gitman::process_completion::invalid_request);
@@ -615,8 +629,8 @@ TEST_CASE("Grandchild processes are terminated with the job", "[win32][process][
     const gitman::process_cancellation_token token {};
     const temporary_directory_fixture directory {};
 
-    const std::filesystem::path survivor { directory.root() / L"survivor.marker" };
-    const std::filesystem::path victim { directory.root() / L"victim.marker" };
+    const std::filesystem::path survivor { directory.root() / u8"survivor.marker" };
+    const std::filesystem::path victim { directory.root() / u8"victim.marker" };
 
     // 대조군: 손자가 종료 전에 marker를 만들 시간이 있으면 파일이 생긴다. 경로와
     // 손자 생성 자체가 동작한다는 것을 먼저 확인한다. 부하 중에는 자식과 손자가 뜨는 데만 2초를 넘기기도 해서(S5)
@@ -672,7 +686,7 @@ TEST_CASE("Executables run from paths with spaces Korean and emoji", "[win32][pr
 
     // fixture 디렉터리 이름의 공백 및 한글에 emoji 파일 이름을 더해 실행 파일 경로
     // 자체의 비ASCII 처리를 검증한다.
-    const std::filesystem::path copied { directory.root() / L"도우미 사본 🚀.exe" };
+    const std::filesystem::path copied { directory.root() / (u8"도우미 사본 🚀" + std::u8string { gitman::test::executable_suffix }) };
     std::error_code error {};
     std::filesystem::copy_file(std::filesystem::path { fixture.child }, copied, error);
     REQUIRE_FALSE(static_cast<bool>(error));
@@ -719,14 +733,12 @@ TEST_CASE("Repeated runs do not leak process handles", "[win32][process][runner]
     const runner_fixture fixture {};
     const gitman::process_cancellation_token token {};
 
-    DWORD before { 0 };
-    REQUIRE(GetProcessHandleCount(GetCurrentProcess(), &before) != FALSE);
+    const std::size_t before { gitman::test::open_handle_count() };
     for (std::size_t index = 0; index < 20; ++index)
         REQUIRE(fixture.runner->run(fixture.request({ u8"exit", u8"0" }), nullptr, token).succeeded());
 
-    DWORD after { 0 };
-    REQUIRE(GetProcessHandleCount(GetCurrentProcess(), &after) != FALSE);
-    // 실행마다 process, thread, pipe, job과 event handle을 열고 닫는다. 누수가 있으면
+    const std::size_t after { gitman::test::open_handle_count() };
+    // 실행마다 process, thread, pipe, job과 event handle(POSIX는 pipe·kqueue 기술자)을 열고 닫는다. 누수가 있으면
     // 20회 반복에서 수십 개가 남는다.
     REQUIRE(after <= before + 8);
 }

@@ -2,6 +2,8 @@
 
 ## 1. 필수 환경
 
+이 문서의 1~7장은 Windows 판이다. macOS 판은 8장에 있다.
+
 - Windows 11 x64
 - CMake 4.2.0 이상
 - Visual Studio 2022 17.10 이상 또는 Visual Studio 2026
@@ -158,3 +160,55 @@ Codicons 자산(font·mapping·license)은 luil의 것이다 (`third_party/luil/
 luil을 올릴 때는 submodule 핀을 새 커밋으로 옮기고, Skia 패키지 핀이 바뀌었으면
 2.1의 스크립트를 다시 실행하며, `tests/dependency_versions_tests.cpp`의 Skia milestone과
 [ADR-007](decisions/ADR-007-luil-ui-framework-adoption.md)의 핀 기록을 함께 맞춘다.
+
+## 8. macOS
+
+macOS 판의 구성과 결정은 [ADR-009](decisions/ADR-009-macos.md)에 있다.
+
+### 8.1 필수 환경
+
+- macOS 11 이상, Apple Silicon(arm64). luil의 Skia 패키지(`mac-arm64`)가 arm64 하나만 담고 배포 하한이 11.0이다
+- Xcode(명령줄 도구 포함). 앱 host는 Objective-C++(`.mm`, ARC)다
+- CMake 4.2.0 이상, Ninja
+- PowerShell 7(`pwsh`): Skia 패키지 스크립트와 소스 스타일 검사가 쓴다
+
+### 8.2 의존성
+
+submodule은 Windows와 같다. Skia는 대상 이름 `mac-arm64`로 받는다. 패키지는 `third_party/luil/third_party/skia-prep-mac-arm64`에 풀린다.
+
+```sh
+git submodule update --init third_party/nlohmann-json third_party/luil third_party/catch2
+git -C third_party/luil submodule update --init third_party/nlohmann_json
+pwsh -Command "& ./third_party/luil/scripts/fetch_skia.ps1 -Target mac-arm64 -Configuration Debug,Release"
+```
+
+### 8.3 Configure, build와 test
+
+preset은 Ninja Multi-Config이고 Debug·Release를 한 폴더에 짓는다. Windows preset은 Windows 호스트에서만, macOS preset은 macOS
+호스트에서만 보인다.
+
+```sh
+cmake --preset macos-arm64
+cmake --build --preset macos-arm64-release
+cmake --install build/macos-arm64 --config Release
+
+cmake --preset macos-arm64-tests
+cmake --build --preset macos-arm64-tests-debug
+ctest --preset macos-arm64-tests-debug
+```
+
+- 앱은 번들 `build/macos-arm64/src/<구성>/Gitman.app`이고, 설치하면 `bin/Gitman.app`이다. 빌드 뒤 `codesign --force --sign -`로
+  ad-hoc 서명한다(이 기계에서 쓰는 개발 빌드용이다).
+- 컴파일 규율은 MSVC와 같은 무게다: `-Wall -Wextra -Werror`, 컴파일러 ID `Clang`·`AppleClang`, 언어 `CXX`·`OBJCXX`.
+  빌드한 PC의 경로는 `-ffile-prefix-map`으로 지운다.
+- 렌더러 smoke test(`gitman_smoke_*`)는 번들 안의 실행 파일을 창 없이 돌린다. `direct3d`는 macOS에서 Metal이다.
+- 소스 스타일 검사(`gitman_source_style`)는 `pwsh`로 돈다. `.mm`도 보고, clang에서 원소 하나짜리 배열이 되는
+  `json x { y }` 꼴을 잡는다.
+
+### 8.4 실행과 확인
+
+- `open build/macos-arm64/src/Release/Gitman.app`은 Launch Services로 띄운다. 터미널에 로그를 보거나 문서를 넘기려면 번들 안의 실행
+  파일을 부른다: `build/macos-arm64/src/Release/Gitman.app/Contents/MacOS/Gitman team.version-list`.
+- luil의 개발용 환경 변수로 화면 기록·손쉬운 사용 권한 없이 확인할 수 있다. `LUIL_MACOS_FRAME_CAPTURE=<png>`는 그린 frame을 그
+  파일에 적고, `LUIL_MACOS_INPUT_SCRIPT=<file>`은 창이 뜬 뒤 대본의 클릭·키·`snapshot <png>`를 앱 자신의 이벤트 큐로 돌린다
+  (명령은 `third_party/luil/src/macos/input_script.h`).

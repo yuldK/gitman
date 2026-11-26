@@ -129,6 +129,13 @@ Skia 취득 측면에서 ADR-006의 구성은 submodule 10개(그중 ICU는
 - 자동 적용과 앱 연결이 필요한 항목, 검증 결과는
   [요청 완료판 검증](../verification/2026-11-05-luil-requests.md)에 기록한다.
 
+## 갱신 (2026-11-26)
+
+- macOS 판을 위해 luil main `563a8552f11b4b9f3067f01ce2855bd107590ba5`(2026-11-26, macOS host의 테두리 없는 도구 창·창 밖 popup까지)으로 핀을 옮긴다.
+  Windows Skia 패키지는 157 그대로이고, macOS는 같은 milestone의 `mac-arm64` 패키지(`skia-prep-mac-arm64`, clang)를 쓴다.
+- macOS에서는 luil의 .rc 조각을 쓰지 않는다(codicon은 라이브러리에 실린다). 고지는 앱 번들의 `Contents/Resources`에 둔다.
+  WebView OFF는 두 OS가 같다. 나머지 결정은 [ADR-009](ADR-009-macos.md)에 있다.
+
 ## 근거 자료
 
 - luil `docs/concepts/consumer-contract.md`, `docs/concepts/build-system.md`,

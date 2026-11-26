@@ -1,6 +1,6 @@
 # Gitman
 
-Gitman은 여러 Git 및 SVN 작업 경로의 상태와 변경 작업을 한 화면에서 관리하는 Windows용 데스크톱 애플리케이션입니다. JSON 형식의 `.version-list` 작업공간 문서에 저장소를 등록하고, 각 저장소의 브랜치 또는 URL, 리비전, 작업 트리 상태와 원격 동기화 상태를 카드 형태로 표시합니다.
+Gitman은 여러 Git 및 SVN 작업 경로의 상태와 변경 작업을 한 화면에서 관리하는 Windows·macOS용 데스크톱 애플리케이션입니다. JSON 형식의 `.version-list` 작업공간 문서에 저장소를 등록하고, 각 저장소의 브랜치 또는 URL, 리비전, 작업 트리 상태와 원격 동기화 상태를 카드 형태로 표시합니다.
 
 ![작업공간 문서를 연 Gitman 창](docs/user-manual-images/02-opened.png)
 
@@ -8,8 +8,8 @@ Gitman은 여러 Git 및 SVN 작업 경로의 상태와 변경 작업을 한 화
 
 ## 개요
 
-- Windows 11 x64에서 실행되는 C++20 Win32 네이티브 애플리케이션입니다.
-- UI 프레임워크 [luil](https://github.com/yuldK/luil)(Skia 내장)로 화면을 렌더링하며 Direct3D를 우선 사용하고, 초기화에 실패하면 CPU 렌더링으로 전환합니다.
+- Windows 11 x64와 macOS 11 이상(Apple Silicon)에서 실행되는 C++20 네이티브 애플리케이션입니다. 두 OS가 화면·상태·Git/SVN 작업 코드를 함께 쓰고 OS 어댑터만 따로 둡니다 ([macOS 절](#macos), [ADR-009](docs/decisions/ADR-009-macos.md)).
+- UI 프레임워크 [luil](https://github.com/yuldK/luil)(Skia 내장)로 화면을 렌더링하며 GPU(Windows는 Direct3D, macOS는 Metal)를 우선 사용하고, 초기화에 실패하면 CPU 렌더링으로 전환합니다.
 - Git과 SVN 저장소를 하나의 `.version-list` 문서로 관리합니다.
 - 전체 또는 개별 저장소의 상태 새로 고침, Git pull/SVN update, Git branch/SVN URL 전환을 제공합니다.
 - 카드별 변경 로그와 선택 카드 전용 하단 로그 창을 제공합니다.
@@ -83,6 +83,34 @@ Visual Studio 2026은 `vs2022`가 포함된 preset 이름을 각각 `vs2026`으�
 ```text
 bin\gitman.exe
 ```
+
+### macOS
+
+macOS 판은 같은 기능을 앱 번들 `Gitman.app`으로 제공합니다. 설계 결정은 [ADR-009](docs/decisions/ADR-009-macos.md)에 있습니다.
+
+실행 환경은 macOS 11 이상의 Apple Silicon(arm64)입니다. Git은 Xcode Command Line Tools의 `/usr/bin/git`이나 Homebrew의 것을 쓰고, SVN은 Homebrew 등으로 따로 설치합니다. 실행 파일은 `PATH` 다음에 `/opt/homebrew/bin`·`/usr/local/bin`·`/opt/local/bin`에서 찾습니다 (Finder에서 띄운 앱의 `PATH`에는 이 자리가 없습니다).
+
+빌드에는 Xcode(명령줄 도구 포함), CMake 4.2.0 이상, Ninja가 필요합니다. 의존성은 Windows와 같이 submodule로 준비하고, Skia는 luil 스크립트가 macOS 패키지를 받습니다 (PowerShell 7 `pwsh`가 필요합니다).
+
+```sh
+git submodule update --init third_party/nlohmann-json third_party/luil third_party/catch2
+git -C third_party/luil submodule update --init third_party/nlohmann_json
+pwsh -Command "& ./third_party/luil/scripts/fetch_skia.ps1 -Target mac-arm64 -Configuration Debug,Release"
+cmake --preset macos-arm64
+cmake --build --preset macos-arm64-release
+open build/macos-arm64/src/Release/Gitman.app
+```
+
+`cmake --install build/macos-arm64 --config Release`는 `bin/Gitman.app`을 만듭니다. 번들은 이 기계에서 쓰는 개발용 ad-hoc 서명만 되어 있고 Developer ID 서명·공증은 하지 않습니다. 터미널에서 문서를 넘겨 열려면 번들 안의 실행 파일을 부릅니다: `bin/Gitman.app/Contents/MacOS/Gitman team.version-list`.
+
+Windows 판과 다른 점은 다음과 같습니다.
+
+- 제목 막대와 창 단추는 시스템의 것이고 Command가 주 단축키입니다. 화면 문구의 탐색기 자리는 Finder입니다.
+- 앱 설정은 실행 파일 옆이 아니라 `~/Library/Application Support/gitman/gitman.app-settings.json`에 저장합니다.
+- 파일 연결은 Launch Services입니다. 번들이 `.version-list` 형식을 알리므로 Finder의 `다음으로 열기`에 서고, `연결 등록`은 기본 앱으로 정합니다. 기본 앱을 없앨 수는 없어 `연결 해제`는 Finder의 `정보 가져오기`로 다른 앱을 고르라고 안내합니다.
+- 작업공간 문서는 두 OS가 함께 쓸 수 있습니다. Windows에서 지은 문서의 상대 저장소 경로(`..\repo`)는 macOS에서도 같은 자리로 풀립니다. 절대 Windows 경로(`C:\…`)는 macOS에서 잘못된 경로로 표시됩니다.
+- 기능 버튼의 `program`은 절대 경로면 됩니다(`.exe`·`.com` 허용 목록과 cmd.exe 보정은 Windows 규칙입니다). 셸 문법이 필요하면 `/bin/sh -c …`처럼 해석기를 `program`에 적습니다. 따로 실행(`detached`)은 창을 띄우지 않으므로 터미널이 필요한 도구는 `/usr/bin/open -a Terminal …`로 띄웁니다.
+- 출력은 UTF-8로만 읽습니다(Windows의 활성 code page 변환이 없습니다).
 
 ### 4. 작업공간 문서 만들기
 
@@ -268,6 +296,14 @@ cmake --build build\vs2022-tests --target gitman_format_check --config Debug
 .\scripts\check_source_style.ps1 -root .
 ```
 
+macOS에서는 `macos-arm64-tests` preset을 씁니다. Windows 규칙 자체를 보는 테스트(드라이브·UNC 경로, code page, cmd.exe, 레지스트리)는 Windows에서만 돌고, 같은 계약의 macOS 구현은 `tests/macos_platform_tests.cpp`가 봅니다. 2026-11-26 macOS Debug·Release 실행에서 각각 1165개 등록, 통과 1162개, 건너뜀 3개(네트워크 2개, SVN 실행 파일 1개), 실패 0개를 확인했습니다.
+
+```sh
+cmake --preset macos-arm64-tests
+cmake --build --preset macos-arm64-tests-debug
+ctest --preset macos-arm64-tests-debug
+```
+
 특정 테스트만 실행하려면 CTest의 정규식 필터를 사용합니다.
 
 ```powershell
@@ -281,9 +317,9 @@ Gitman은 installer나 MSIX 없이 `bin\gitman.exe`를 원하는 위치에 복�
 사용자 데이터는 다음 위치에 저장됩니다.
 
 - 프로젝트 목록, 실행 파일 경로, 경로 표시 방식, 문서별 테마·키 컬러·글꼴, 창 배치, 기능 버튼과 변수(`function_buttons`): 사용자가 만든 `.version-list` JSON 문서
-- 최근에 연 문서 목록과 고정 여부, 전역 설정과 외양·글꼴, 문서 없이 쓸 때의 창 배치, 신뢰한 기능 정의와 신뢰한 문서 실행 파일(`trusted_function_definitions`·`trusted_vcs_executables`: 문서 경로와 해시): `gitman.exe`와 같은 폴더의 `gitman.app-settings.json`
+- 최근에 연 문서 목록과 고정 여부, 전역 설정과 외양·글꼴, 문서 없이 쓸 때의 창 배치, 신뢰한 기능 정의와 신뢰한 문서 실행 파일(`trusted_function_definitions`·`trusted_vcs_executables`: 문서 경로와 해시): `gitman.exe`와 같은 폴더의 `gitman.app-settings.json` (macOS는 `~/Library/Application Support/gitman/`)
 - 작업 로그: 화면은 메모리 전용(카드당 1,000 record), 파일은 `.<이름>.version-list.log` 폴더의 저장소별 `타임스탬프.log`
-- 파일 연결: 등록한 경우 `HKCU\Software\Classes`
+- 파일 연결: 등록한 경우 `HKCU\Software\Classes` (macOS는 Launch Services의 기본 앱)
 
 업그레이드는 새 `gitman.exe`로 기존 파일을 교체하면 됩니다. 실행 파일 경로가 바뀌면 파일 연결을 다시 등록합니다. 문서 저장은 임시 파일과 원자적 교체를 사용하고, 동시에 다른 프로그램이 문서를 수정하면 revision 충돌로 덮어쓰기를 막습니다. 백업 파일(`.bak`)은 만들지 않습니다.
 
@@ -299,6 +335,7 @@ Gitman은 installer나 MSIX 없이 `bin\gitman.exe`를 원하는 위치에 복�
 - 카드 목록은 항상 문서에 등록된 순서로 표시됩니다. 별도 정렬 기능은 없으며, 카드를 드래그해 순서를 바꾸면 문서에도 반영됩니다.
 - SVN 전환 창의 저장소 목록은 스크롤만 지원하며 접기·펼치기 상태를 문서에 저장하지 않습니다. 창을 닫으면 조회 결과도 함께 버립니다.
 - 시작 페이지의 최근 목록은 창 높이에 들어가는 만큼만 그리고 나머지는 개수로 알립니다. 목록 자체에는 스크롤이 없습니다.
+- macOS 판은 개발용 ad-hoc 서명만 되어 있고 공증·배포 꾸러미가 없습니다. 파일 dialog는 sheet가 아니라 모달이고, 파일 연결 해제와 분리 실행의 터미널 창은 위의 macOS 절과 같이 다릅니다. NSOpenPanel 대화 상자, Finder의 문서 열기(더블클릭), 트랙패드 입력은 손으로 확인하지 않았습니다.
 
 ## 참고 문서
 
@@ -306,6 +343,7 @@ Gitman은 installer나 MSIX 없이 `bin\gitman.exe`를 원하는 위치에 복�
 - [변경 이력](docs/change_log.md)
 - [빌드 및 실행 안내](docs/build.md)
 - [luil 채택 설계](docs/luil-migration-design.md)와 [ADR-007](docs/decisions/ADR-007-luil-ui-framework-adoption.md)
+- [ADR-009 macOS 판](docs/decisions/ADR-009-macos.md) — OS 어댑터와 경로 규칙, clang에서 드러난 것
 - [기능 버튼 설계](docs/function-buttons-design.md) — 저장소 카드에서 사용자 프로그램을 실행하는 기능 버튼의 설계와 구현 결과
 - [배포 안내](docs/deployment.md)
 - [요구사항 기준선](docs/requirements.md)

@@ -1,5 +1,21 @@
 # 변경 이력
 
+## 2026-11-26 - macOS 지원
+
+- luil을 macOS host가 든 main `563a855`로 올리고, 같은 코드 위에 OS 어댑터만 더해 macOS 11 이상(Apple Silicon)에서 앱 번들
+  `Gitman.app`으로 돌게 했다. 계약 헤더와 driver·relay는 두 OS가 같은 파일을 쓴다 ([ADR-009](decisions/ADR-009-macos.md)).
+- 프로세스 실행은 `posix_spawn`·프로세스 그룹·kqueue, 문서 저장은 `F_FULLFSYNC`·`rename`, 대화 상자는 NSOpenPanel, 파일 연결은
+  Launch Services, Finder의 문서 열기는 Apple Event로 받는다. 앱 설정은 `~/Library/Application Support/gitman`이다.
+- 경로 규칙을 domain의 `path_syntax`가 OS에 맞춰 답하게 했다(Windows 값은 그대로). Windows에서 지은 문서의 상대 경로는 macOS에서도
+  풀린다. cmd.exe 규칙과 프로그램 확장자 허용 목록은 Windows에서만 선다.
+- clang에서 원소 하나짜리 배열이 되는 `json x { y }` 초기화 23곳을 고치고 소스 스타일 검사에 그 꼴과 `.mm`을 더했다.
+- preset `macos-arm64`·`macos-arm64-tests`, POSIX판 test 자식, macOS 계약 test를 더했다. test의 Windows 꼴 경로는 `native_path`로 이 OS의
+  꼴로 옮기고, Windows 규칙 자체를 보는 test(드라이브·UNC, `.exe/.com` 허용 목록, cmd.exe, code page, 레지스트리, junction 생성)는
+  Windows에서만 돌며 그 자리마다 macOS 짝 test를 두었다. macOS Debug·Release 각 1165개 등록, 통과 1162·건너뜀 3·실패 0.
+- 이식 중 찾은 두 가지를 고쳤다: macOS에서 폴더를 가리키는 심볼릭 링크가 탐색 결과에서 아무 표시 없이 빠지던 것(이제 Windows junction처럼
+  reparse point로 남는다)과, POSIX에서 환경 변수 override 중복을 대소문자 무시로 보던 것.
+- Windows 빌드는 이 기계(macOS)에서 확인하지 못했다. 다음 Windows 작업에서 Debug·Release 전체 CTest로 확인해야 한다.
+
 ## 2026-11-06 - 저장소 중심 기능 등록과 환경설정 재설계
 
 - 기능이 없는 저장소 카드에도 추가 버튼을 표시하고 카드 메뉴에서 추가·관리하도록 변경했다. 새 기능은 해당 저장소만 대상으로 하며 선택 저장소의 기능 줄에서 바로 실행한다.

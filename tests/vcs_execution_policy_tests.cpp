@@ -2,6 +2,8 @@
 #include "domain/repository_snapshot.h"
 #include "infrastructure/vcs_execution_policy.h"
 
+#include "helpers/platform_test_support.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -31,7 +33,7 @@ namespace {
 
     gitman::process_request make_git_request(const gitman::vcs_command_class command_class, std::vector<std::u8string> arguments)
     {
-        return gitman::make_vcs_process_request(gitman::repository_kind::git, u8"C:\\tools\\git.exe", u8"D:\\작업 공간\\repo", std::move(arguments), command_class);
+        return gitman::make_vcs_process_request(gitman::repository_kind::git, gitman::test::native_executable(u8"C:\\tools\\git.exe"), gitman::test::native_path(u8"D:\\작업 공간\\repo"), std::move(arguments), command_class);
     }
 } // namespace
 
@@ -76,7 +78,7 @@ TEST_CASE("The settings timeout overrides only the query classes", "[infrastruct
 
     // 요청 생성에도 같은 override가 실린다.
     const gitman::process_request request {
-        gitman::make_vcs_process_request(gitman::repository_kind::git, u8"C:\\tools\\git.exe", u8"D:\\repo", { std::u8string { u8"status" } }, gitman::vcs_command_class::local_query,
+        gitman::make_vcs_process_request(gitman::repository_kind::git, gitman::test::native_executable(u8"C:\\tools\\git.exe"), gitman::test::native_path(u8"D:\\repo"), { std::u8string { u8"status" } }, gitman::vcs_command_class::local_query,
             gitman::default_process_record_byte_limit, overrides),
     };
     REQUIRE(*request.timeout == std::chrono::milliseconds { 900000 });
@@ -126,7 +128,7 @@ TEST_CASE("The locale is deliberately left to the system", "[infrastructure][vcs
     REQUIRE(find_override(git, u8"LANGUAGE") == nullptr);
 
     const gitman::process_request svn {
-        gitman::make_vcs_process_request(gitman::repository_kind::subversion, u8"C:\\tools\\svn.exe", u8"D:\\repo", { u8"info" }, gitman::vcs_command_class::local_query),
+        gitman::make_vcs_process_request(gitman::repository_kind::subversion, gitman::test::native_executable(u8"C:\\tools\\svn.exe"), gitman::test::native_path(u8"D:\\repo"), { u8"info" }, gitman::vcs_command_class::local_query),
     };
     REQUIRE(find_override(svn, u8"LC_ALL") == nullptr);
     REQUIRE(svn.environment_overrides.empty());
@@ -137,7 +139,7 @@ TEST_CASE("Every VCS request decodes with the active code page fallback", "[infr
     // 로캘을 강제하지 않으므로 두 도구 모두 시스템 언어 메시지를 낼 수 있다. 유효한
     // UTF-8 레코드는 변환하지 않으므로 기계 판독 출력에는 영향이 없다.
     REQUIRE(make_git_request(gitman::vcs_command_class::local_query, { u8"status" }).text_encoding == gitman::process_text_encoding::active_code_page_fallback);
-    REQUIRE(gitman::make_vcs_process_request(gitman::repository_kind::subversion, u8"C:\\tools\\svn.exe", u8"D:\\repo", { u8"info" }, gitman::vcs_command_class::local_query).text_encoding
+    REQUIRE(gitman::make_vcs_process_request(gitman::repository_kind::subversion, gitman::test::native_executable(u8"C:\\tools\\svn.exe"), gitman::test::native_path(u8"D:\\repo"), { u8"info" }, gitman::vcs_command_class::local_query).text_encoding
         == gitman::process_text_encoding::active_code_page_fallback);
 }
 
@@ -163,7 +165,7 @@ TEST_CASE("Git common arguments precede the command and disable background work"
 TEST_CASE("Subversion requests are always non interactive", "[infrastructure][vcs][policy]")
 {
     const gitman::process_request request {
-        gitman::make_vcs_process_request(gitman::repository_kind::subversion, u8"C:\\tools\\svn.exe", u8"D:\\repo", { u8"info", u8"--show-item", u8"url" }, gitman::vcs_command_class::local_query),
+        gitman::make_vcs_process_request(gitman::repository_kind::subversion, gitman::test::native_executable(u8"C:\\tools\\svn.exe"), gitman::test::native_path(u8"D:\\repo"), { u8"info", u8"--show-item", u8"url" }, gitman::vcs_command_class::local_query),
     };
 
     REQUIRE(request.arguments.size() == 4);
@@ -187,7 +189,7 @@ TEST_CASE("Generated requests satisfy the stage three validation contract", "[in
     for (const gitman::vcs_command_class command_class : classes)
     {
         REQUIRE(gitman::validate_process_request(make_git_request(command_class, { u8"status" })).empty());
-        REQUIRE(gitman::validate_process_request(gitman::make_vcs_process_request(gitman::repository_kind::subversion, u8"C:\\tools\\svn.exe", u8"D:\\작업 공간\\repo", { u8"info" }, command_class))
+        REQUIRE(gitman::validate_process_request(gitman::make_vcs_process_request(gitman::repository_kind::subversion, gitman::test::native_executable(u8"C:\\tools\\svn.exe"), gitman::test::native_path(u8"D:\\작업 공간\\repo"), { u8"info" }, command_class))
                 .empty());
     }
 }

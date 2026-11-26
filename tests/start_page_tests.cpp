@@ -1,6 +1,7 @@
 #include "application/app_commands.h"
 #include "application/logic_controller.h"
 #include "domain/app_settings.h"
+#include "helpers/platform_test_support.h"
 #include "helpers/ui_test_support.h"
 #include "presentation/list_metrics.h"
 #include "presentation/ui/start_page_element.h"
@@ -36,9 +37,9 @@ namespace {
     gitman::app_settings make_settings(const std::vector<std::u8string_view>& paths)
     {
         gitman::app_settings settings {};
-        // touch는 맨 앞에 넣으므로 뒤에서부터 올려 인자 순서를 그대로 유지한다.
+        // touch는 맨 앞에 넣으므로 뒤에서부터 올려 인자 순서를 그대로 유지한다. 경로는 Windows 꼴로 적고 이 OS의 꼴로 옮긴다.
         for (std::size_t index = paths.size(); index > 0; --index)
-            gitman::touch_recent_document(settings, std::u8string { paths[index - 1] }, u8"2026-08-21T10:00:00Z");
+            gitman::touch_recent_document(settings, gitman::test::native_path(paths[index - 1]), u8"2026-08-21T10:00:00Z");
         return settings;
     }
 
@@ -80,7 +81,7 @@ namespace {
     {
         gitman::document_loaded_event event {};
         gitman::workspace_document document {};
-        document.document_path = u8"D:\\workspaces\\team.version-list";
+        document.document_path = gitman::test::native_path(u8"D:\\workspaces\\team.version-list");
         event.document = { std::move(document) };
         return event;
     }
@@ -97,12 +98,12 @@ TEST_CASE("The start page replaces the empty state while no document is open", "
     REQUIRE(view->start_page->recents.size() == 2);
     REQUIRE(view->start_page->recents.front().display_name == u8"team");
     // 폴더는 표시 전용이라 구분자가 `/`다. 여는 데 쓰는 path는 원형이다 (T2).
-    REQUIRE(view->start_page->recents.front().folder == u8"D:/workspaces");
-    REQUIRE(view->start_page->recents.front().path == u8"D:\\workspaces\\team.version-list");
+    REQUIRE(view->start_page->recents.front().folder == gitman::test::native_path(u8"D:/workspaces"));
+    REQUIRE(view->start_page->recents.front().path == gitman::test::native_path(u8"D:\\workspaces\\team.version-list"));
     REQUIRE(view->start_page->recents.back().display_name == u8"client");
 
     // 문서를 열면 시작 페이지가 사라진다.
-    fixture.controller.handle(gitman::logic_message { gitman::open_document_intent { u8"D:\\workspaces\\team.version-list" } });
+    fixture.controller.handle(gitman::logic_message { gitman::open_document_intent { gitman::test::native_path(u8"D:\\workspaces\\team.version-list") } });
     fixture.controller.handle(gitman::logic_message { make_loaded_document() });
     REQUIRE(fixture.view()->start_page.has_value() == false);
 }
@@ -148,12 +149,12 @@ TEST_CASE("A recent row opens its document and the remove icon only drops the en
     const std::vector<luil::input_action> opened { invoke_click(*tree, gitman::ui::start_page_recent_item_id(1)) };
     const auto* const open_intent { as_intent<gitman::open_document_intent>(opened) };
     REQUIRE(open_intent != nullptr);
-    REQUIRE(open_intent->path == u8"E:\\tools\\client.version-list");
+    REQUIRE(open_intent->path == gitman::test::native_path(u8"E:\\tools\\client.version-list"));
 
     const std::vector<luil::input_action> removed { invoke_click(*tree, gitman::ui::start_page_recent_remove_id(0)) };
     const auto* const remove_intent { as_intent<gitman::remove_recent_document_intent>(removed) };
     REQUIRE(remove_intent != nullptr);
-    REQUIRE(remove_intent->path == u8"D:\\workspaces\\team.version-list");
+    REQUIRE(remove_intent->path == gitman::test::native_path(u8"D:\\workspaces\\team.version-list"));
 
     // 최근 항목 행과 그 안의 아이콘은 Tab 자리가 아니다 (D1-B). Tab은 시작 열의
     // 두 줄만 지난다.
@@ -169,7 +170,7 @@ TEST_CASE("A recent row opens its document and the remove icon only drops the en
     REQUIRE(tree->hit_test(box.x + box.width / 2.0f, box.y + box.height / 2.0f) == remove);
 
     // 실제로 목록에서 사라지고 저장이 예약된다.
-    fixture.controller.handle(gitman::logic_message { gitman::remove_recent_document_intent { u8"D:\\workspaces\\team.version-list" } });
+    fixture.controller.handle(gitman::logic_message { gitman::remove_recent_document_intent { gitman::test::native_path(u8"D:\\workspaces\\team.version-list") } });
     const std::shared_ptr<const gitman::view_snapshot> view { fixture.view() };
     REQUIRE(view->start_page->recents.size() == 1);
     REQUIRE(view->start_page->recents.front().display_name == u8"client");
@@ -185,7 +186,7 @@ TEST_CASE("A recent row pins and unpins through its left icon", "[ui][start-page
     const std::vector<luil::input_action> pinned { invoke_click(*tree, gitman::ui::start_page_recent_pin_id(1)) };
     const auto* const pin_intent { as_intent<gitman::toggle_recent_document_pin_intent>(pinned) };
     REQUIRE(pin_intent != nullptr);
-    REQUIRE(pin_intent->path == u8"E:\\tools\\client.version-list");
+    REQUIRE(pin_intent->path == gitman::test::native_path(u8"E:\\tools\\client.version-list"));
 
     // pin 아이콘도 행 위에 있어 hit test에서 먼저 걸린다 — 누르면 문서가 열리지 않는다.
     const luil::ui_element* const pin { tree->find(gitman::ui::start_page_recent_pin_id(1)) };
@@ -194,7 +195,7 @@ TEST_CASE("A recent row pins and unpins through its left icon", "[ui][start-page
     REQUIRE(tree->hit_test(box.x + box.width / 2.0f, box.y + box.height / 2.0f) == pin);
 
     // 고정하면 목록 맨 앞으로 올라가고 저장이 예약된다.
-    fixture.controller.handle(gitman::logic_message { gitman::toggle_recent_document_pin_intent { u8"E:\\tools\\client.version-list" } });
+    fixture.controller.handle(gitman::logic_message { gitman::toggle_recent_document_pin_intent { gitman::test::native_path(u8"E:\\tools\\client.version-list") } });
     {
         const std::shared_ptr<const gitman::view_snapshot> view { fixture.view() };
         REQUIRE(view->start_page->recents.front().display_name == u8"client");
@@ -205,14 +206,14 @@ TEST_CASE("A recent row pins and unpins through its left icon", "[ui][start-page
     REQUIRE(fixture.submitter.requests.front().kind == gitman::operation_kind::save_app_settings);
 
     // 다시 누르면 풀리고, 가장 최근에 연 문서로 쳐서 여전히 맨 앞이다 (2026-08-23 지시).
-    fixture.controller.handle(gitman::logic_message { gitman::toggle_recent_document_pin_intent { u8"E:\\tools\\client.version-list" } });
+    fixture.controller.handle(gitman::logic_message { gitman::toggle_recent_document_pin_intent { gitman::test::native_path(u8"E:\\tools\\client.version-list") } });
     const std::shared_ptr<const gitman::view_snapshot> view { fixture.view() };
     REQUIRE(view->start_page->recents.front().display_name == u8"client");
     REQUIRE(view->start_page->recents.front().pinned == false);
 
     // 목록에 없는 경로는 아무 일도 하지 않는다.
     fixture.submitter.requests.clear();
-    fixture.controller.handle(gitman::logic_message { gitman::toggle_recent_document_pin_intent { u8"Z:\\none.version-list" } });
+    fixture.controller.handle(gitman::logic_message { gitman::toggle_recent_document_pin_intent { gitman::test::native_path(u8"Z:\\none.version-list") } });
     REQUIRE(fixture.submitter.requests.empty());
 }
 
@@ -230,7 +231,7 @@ TEST_CASE("Pinned rows sit under their own section header", "[ui][start-page][pi
 
     // 하나를 고정하면 그 행이 맨 위 `고정됨` 무리로 가고, 나머지 앞에 `최근 항목`
     // 머리글이 한 줄 더 들어간다 (2026-08-23 지시).
-    fixture.controller.handle(gitman::logic_message { gitman::toggle_recent_document_pin_intent { u8"D:\\ws\\two.version-list" } });
+    fixture.controller.handle(gitman::logic_message { gitman::toggle_recent_document_pin_intent { gitman::test::native_path(u8"D:\\ws\\two.version-list") } });
     const std::shared_ptr<const gitman::view_snapshot> view { fixture.view() };
     REQUIRE(view->start_page->recents.front().display_name == u8"two");
     REQUIRE(view->start_page->recents.front().pinned);
@@ -279,6 +280,6 @@ TEST_CASE("Start page rows are named by what they show", "[ui][start-page][acces
     // 최근 항목은 전체 경로 대신 화면처럼 이름과 폴더로 읽힌다.
     const luil::ui_element* const recent { tree->find(gitman::ui::start_page_recent_item_id(0)) };
     REQUIRE(recent != nullptr);
-    REQUIRE(recent->accessibility().name == u8"team (D:/workspaces)");
-    REQUIRE(recent->tooltip() == u8"D:\\workspaces\\team.version-list");
+    REQUIRE(recent->accessibility().name == u8"team (" + gitman::test::native_path(u8"D:/workspaces") + u8")");
+    REQUIRE(recent->tooltip() == gitman::test::native_path(u8"D:\\workspaces\\team.version-list"));
 }

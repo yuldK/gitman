@@ -2,6 +2,8 @@
 #include "domain/app_settings.h"
 #include "domain/path_syntax.h"
 
+#include "helpers/platform_test_support.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <memory>
@@ -33,12 +35,12 @@ namespace {
         display_fixture()
         {
             controller.handle(gitman::logic_message { gitman::window_metrics_intent { 900.0f, 600.0f, 1.0f } });
-            controller.handle(gitman::logic_message { gitman::open_document_intent { u8"D:\\workspaces\\team.version-list" } });
+            controller.handle(gitman::logic_message { gitman::open_document_intent { gitman::test::native_path(u8"D:\\workspaces\\team.version-list") } });
 
             gitman::document_loaded_event loaded {};
             gitman::workspace_document document {};
-            document.document_path = u8"D:\\workspaces\\team.version-list";
-            for (const std::u8string_view path : { std::u8string_view { u8"D:\\workspaces\\alpha" }, std::u8string_view { u8"D:\\other\\beta" } })
+            document.document_path = gitman::test::native_path(u8"D:\\workspaces\\team.version-list");
+            for (const std::u8string& path : { gitman::test::native_path(u8"D:\\workspaces\\alpha"), gitman::test::native_path(u8"D:\\other\\beta") })
             {
                 gitman::project_definition project {};
                 project.id.value = path;
@@ -58,6 +60,7 @@ namespace {
     };
 } // namespace
 
+#if defined(_WIN32)
 TEST_CASE("Display paths use forward slashes", "[domain][path][display]")
 {
     REQUIRE(gitman::to_display_path(u8"C:\\work\\alpha") == u8"C:/work/alpha");
@@ -69,6 +72,17 @@ TEST_CASE("Display paths use forward slashes", "[domain][path][display]")
     REQUIRE(gitman::to_display_path(u8"alpha") == u8"alpha");
     REQUIRE(gitman::to_display_path(u8"").empty());
 }
+#else
+TEST_CASE("Display paths keep POSIX paths as they are", "[domain][path][display]")
+{
+    // POSIX의 구분자는 이미 `/`이고 `\`는 파일 이름에 쓸 수 있는 글자라 바꾸지 않는다.
+    REQUIRE(gitman::to_display_path(u8"/work/alpha") == u8"/work/alpha");
+    REQUIRE(gitman::to_display_path(u8"../../alpha") == u8"../../alpha");
+    REQUIRE(gitman::to_display_path(u8"/work/a\\b") == u8"/work/a\\b");
+    REQUIRE(gitman::to_display_path(u8"alpha") == u8"alpha");
+    REQUIRE(gitman::to_display_path(u8"").empty());
+}
+#endif
 
 TEST_CASE("The snapshot carries both the native and the displayed document path", "[ui][path][display]")
 {
@@ -76,8 +90,8 @@ TEST_CASE("The snapshot carries both the native and the displayed document path"
     const auto view { fixture.view() };
 
     // 셸 실행·파일 dialog가 쓰는 경로는 Windows 원형 그대로다.
-    REQUIRE(view->document_path == u8"D:\\workspaces\\team.version-list");
-    REQUIRE(view->document_display_path == u8"D:/workspaces/team.version-list");
+    REQUIRE(view->document_path == gitman::test::native_path(u8"D:\\workspaces\\team.version-list"));
+    REQUIRE(view->document_display_path == gitman::test::native_path(u8"D:/workspaces/team.version-list"));
 }
 
 TEST_CASE("Card paths are displayed with forward slashes in both absolute and relative modes", "[ui][path][display]")
@@ -88,8 +102,8 @@ TEST_CASE("Card paths are displayed with forward slashes in both absolute and re
         const auto view { fixture.view() };
         REQUIRE(view->cards.size() == 2u);
         REQUIRE(view->relative_paths == false);
-        REQUIRE(view->cards[0].path == u8"D:/workspaces/alpha");
-        REQUIRE(view->cards[1].path == u8"D:/other/beta");
+        REQUIRE(view->cards[0].path == gitman::test::native_path(u8"D:/workspaces/alpha"));
+        REQUIRE(view->cards[1].path == gitman::test::native_path(u8"D:/other/beta"));
     }
 
     // 상대 경로 표시로 바꾸면 `..` 구간도 `/`로 이어진다.
@@ -109,13 +123,13 @@ TEST_CASE("Start page recent folders are displayed with forward slashes", "[ui][
 
     gitman::app_settings_loaded_event loaded {};
     loaded.operation_id = submitter.requests.front().operation_id;
-    gitman::touch_recent_document(loaded.settings, u8"D:\\workspaces\\team.version-list", u8"2026-08-21T10:00:00Z");
+    gitman::touch_recent_document(loaded.settings, gitman::test::native_path(u8"D:\\workspaces\\team.version-list"), u8"2026-08-21T10:00:00Z");
     controller.handle(gitman::logic_message { std::move(loaded) });
 
     const auto view { controller.make_view_snapshot() };
     REQUIRE(view->start_page.has_value());
     REQUIRE(view->start_page->recents.size() == 1u);
-    REQUIRE(view->start_page->recents.front().folder == u8"D:/workspaces");
+    REQUIRE(view->start_page->recents.front().folder == gitman::test::native_path(u8"D:/workspaces"));
     // 여는 데 쓰는 경로는 원형이다.
-    REQUIRE(view->start_page->recents.front().path == u8"D:\\workspaces\\team.version-list");
+    REQUIRE(view->start_page->recents.front().path == gitman::test::native_path(u8"D:\\workspaces\\team.version-list"));
 }

@@ -1,5 +1,7 @@
 #include "application/process_request.h"
 
+#include "helpers/platform_test_support.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -15,9 +17,9 @@ namespace {
     gitman::process_request make_valid_request()
     {
         gitman::process_request request {};
-        request.executable = u8"C:/Program Files/Git/cmd/git.exe";
+        request.executable = gitman::test::native_executable(u8"C:/Program Files/Git/cmd/git.exe");
         request.arguments = { u8"status", u8"--porcelain=v2" };
-        request.working_directory = u8"D:/작업 공간/example";
+        request.working_directory = gitman::test::native_path(u8"D:/작업 공간/example");
         request.maximum_captured_bytes_per_stream = 1024;
         return request;
     }
@@ -103,7 +105,7 @@ TEST_CASE("Executable paths must be present absolute and free of NUL", "[applica
     REQUIRE(all_invalid_request_errors(relative));
 
     // NUL을 포함한 값은 Win32 command line에서 잘리므로 절대 경로 검사보다 먼저 거부한다.
-    request.executable = std::u8string { u8"C:/tools/git.exe" } + std::u8string(1, char8_t {}) + u8"suffix";
+    request.executable = gitman::test::native_executable(u8"C:/tools/git.exe") + std::u8string(1, char8_t {}) + u8"suffix";
     const auto embedded_null { gitman::validate_process_request(request) };
     REQUIRE(embedded_null.size() == 1);
     REQUIRE(all_invalid_request_errors(embedded_null));
@@ -120,7 +122,7 @@ TEST_CASE("Working directories must be present and absolute", "[application][pro
     REQUIRE(relative.size() == 1);
     REQUIRE(all_invalid_request_errors(relative));
 
-    request.working_directory = std::u8string { u8"D:/work" } + std::u8string(1, char8_t {});
+    request.working_directory = gitman::test::native_path(u8"D:/work") + std::u8string(1, char8_t {});
     REQUIRE(gitman::validate_process_request(request).size() == 1);
 }
 

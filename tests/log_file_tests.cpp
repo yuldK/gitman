@@ -3,6 +3,8 @@
 #include "infrastructure/file_log_writer.h"
 #include "platform/win32/win32_log_file_system.h"
 
+#include "helpers/platform_test_support.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
@@ -21,9 +23,20 @@
 #include <vector>
 
 namespace {
+    using gitman::test::native_path;
+
     bool u8_equal(const std::u8string_view left, const std::u8string_view right) noexcept
     {
         return left == right;
+    }
+
+    // 경로들을 이 OS의 꼴로 옮긴다.
+    std::vector<std::u8string> native_paths(const std::vector<std::u8string_view>& paths)
+    {
+        std::vector<std::u8string> result {};
+        for (const std::u8string_view path : paths)
+            result.push_back(native_path(path));
+        return result;
     }
 
     std::vector<std::u8string> folder_names(const std::vector<std::u8string>& paths)
@@ -177,27 +190,32 @@ namespace {
 TEST_CASE("The log root is the document path plus the log suffix", "[log-file][domain]")
 {
     // 탐색기에서 맨 앞에 모이도록 이름 앞에 `.`을 붙인다 (2026-08-22 지시).
-    REQUIRE(u8_equal(gitman::log_root_path(u8"D:\\workspaces\\team.version-list"), u8"D:\\workspaces\\.team.version-list.log"));
-    REQUIRE(u8_equal(gitman::log_root_path(u8"D:/workspaces/team.version-list"), u8"D:/workspaces/.team.version-list.log"));
+    REQUIRE(u8_equal(gitman::log_root_path(native_path(u8"D:\\workspaces\\team.version-list")), native_path(u8"D:\\workspaces\\.team.version-list.log")));
+    REQUIRE(u8_equal(gitman::log_root_path(native_path(u8"D:/workspaces/team.version-list")), native_path(u8"D:/workspaces/.team.version-list.log")));
     // 폴더가 없는 이름도 그대로 앞에 붙인다.
     REQUIRE(u8_equal(gitman::log_root_path(u8"team.version-list"), u8".team.version-list.log"));
+#if !defined(_WIN32)
+    // POSIX의 `\`는 이름의 글자라 폴더를 가르지 않는다.
+    REQUIRE(u8_equal(gitman::log_root_path(u8"/ws/a\\team.version-list"), u8"/ws/.a\\team.version-list.log"));
+#endif
 }
 
 TEST_CASE("Log folder names use the last folder and grow only where they collide", "[log-file][domain]")
 {
     // 겹치지 않으면 마지막 폴더 이름 그대로다.
-    const std::vector<std::u8string> distinct { u8"C:\\work\\frontend", u8"C:\\work\\backend" };
+    const std::vector<std::u8string> distinct { native_paths({ u8"C:\\work\\frontend", u8"C:\\work\\backend" }) };
     const std::vector<std::u8string> distinct_names { folder_names(distinct) };
     REQUIRE(u8_equal(distinct_names[0], u8"frontend"));
     REQUIRE(u8_equal(distinct_names[1], u8"backend"));
 
     // 겹치면 겹치는 것들만 구분될 때까지 상위 세그먼트를 붙인다.
-    const std::vector<std::u8string> collide { u8"C:\\a\\b\\c", u8"C:\\x\\y\\c", u8"C:\\work\\alone" };
+    const std::vector<std::u8string> collide { native_paths({ u8"C:\\a\\b\\c", u8"C:\\x\\y\\c", u8"C:\\work\\alone" }) };
     const std::vector<std::u8string> collide_names { folder_names(collide) };
     REQUIRE(u8_equal(collide_names[0], u8"b-c"));
     REQUIRE(u8_equal(collide_names[1], u8"y-c"));
     REQUIRE(u8_equal(collide_names[2], u8"alone"));
 
+#if defined(_WIN32)
     // 경로 전체가 같고 드라이브만 다르면 드라이브까지 붙는다.
     const std::vector<std::u8string> drives { u8"C:\\a\\b\\c", u8"D:\\a\\b\\c" };
     const std::vector<std::u8string> drive_names { folder_names(drives) };
@@ -209,19 +227,31 @@ TEST_CASE("Log folder names use the last folder and grow only where they collide
     const std::vector<std::u8string> unc_names { folder_names(unc) };
     REQUIRE(u8_equal(unc_names[0], u8"server-share_a-b"));
     REQUIRE(u8_equal(unc_names[1], u8"c-drive_a-b"));
+#else
+    // POSIX에는 붙일 뿌리가 없다. 한쪽이 다 쓰여도 다른 쪽은 구분될 때까지 상위 세그먼트를 더 붙인다.
+    const std::vector<std::u8string> nested { u8"/a/b/c", u8"/x/a/b/c" };
+    const std::vector<std::u8string> nested_names { folder_names(nested) };
+    REQUIRE(u8_equal(nested_names[0], u8"a-b-c"));
+    REQUIRE(u8_equal(nested_names[1], u8"x-a-b-c"));
+#endif
 }
 
 TEST_CASE("Log folder names obey Windows file name rules", "[log-file][domain]")
 {
-    const std::vector<std::u8string> awkward { u8"C:\\work\\repo?name", u8"C:\\work\\trailing.", u8"C:\\work\\CON", u8"C:\\work\\한글 저장소" };
+    const std::vector<std::u8string> awkward { native_paths({ u8"C:\\work\\repo?name", u8"C:\\work\\trailing.", u8"C:\\work\\CON", u8"C:\\work\\한글 저장소" }) };
     const std::vector<std::u8string> names { folder_names(awkward) };
     REQUIRE(u8_equal(names[0], u8"repo_name"));
     REQUIRE(u8_equal(names[1], u8"trailing"));
     REQUIRE(u8_equal(names[2], u8"CON_"));
     REQUIRE(u8_equal(names[3], u8"한글 저장소"));
+#if !defined(_WIN32)
+    // POSIX 이름에 든 `\`도 Windows에서 쓸 수 없는 글자라 바꾼다. 로그 폴더는 두 OS에서 같은 규칙으로 짓는다.
+    const std::vector<std::u8string> backslash { u8"/work/a\\b" };
+    REQUIRE(u8_equal(folder_names(backslash)[0], u8"a_b"));
+#endif
 
     // 아주 긴 이름은 앞부분 + 해시로 자른다.
-    const std::vector<std::u8string> long_path { std::u8string { u8"C:\\work\\" } + std::u8string(200, u8'a') };
+    const std::vector<std::u8string> long_path { native_path(u8"C:\\work\\") + std::u8string(200, u8'a') };
     const std::vector<std::u8string> long_names { folder_names(long_path) };
     REQUIRE(long_names[0].size() == gitman::log_folder_name_limit + 9);
 
@@ -253,8 +283,8 @@ TEST_CASE("The writer creates one file per repository and appends the header onc
     fake_log_file_system files {};
     gitman::file_log_writer writer { files };
 
-    const std::vector<gitman::log_file_target> targets { make_targets({ { u8"alpha", u8"C:\\work\\alpha" }, { u8"beta", u8"C:\\work\\beta" } }) };
-    writer.set_document(u8"D:\\ws\\team.version-list", targets);
+    const std::vector<gitman::log_file_target> targets { make_targets({ { u8"alpha", native_path(u8"C:\\work\\alpha") }, { u8"beta", native_path(u8"C:\\work\\beta") } }) };
+    writer.set_document(native_path(u8"D:\\ws\\team.version-list"), targets);
     writer.append(gitman::project_id { u8"alpha" }, make_entry(u8"첫 줄"));
     writer.append(gitman::project_id { u8"alpha" }, make_entry(u8"둘째 줄"));
     writer.flush();
@@ -263,12 +293,12 @@ TEST_CASE("The writer creates one file per repository and appends the header onc
     REQUIRE(files.file_count() == 1);
     const std::vector<std::u8string> directories { files.directories() };
     REQUIRE(directories.size() == 1);
-    REQUIRE(u8_equal(directories.front(), u8"D:\\ws\\.team.version-list.log\\alpha"));
+    REQUIRE(u8_equal(directories.front(), native_path(u8"D:\\ws\\.team.version-list.log\\alpha")));
 
     const std::optional<std::u8string> content { files.content_of(u8"alpha") };
     REQUIRE(content.has_value());
-    REQUIRE(content->find(u8"# 문서: D:\\ws\\team.version-list\r\n") != std::u8string::npos);
-    REQUIRE(content->find(u8"# 저장소: alpha (C:\\work\\alpha)") != std::u8string::npos);
+    REQUIRE(content->find(u8"# 문서: " + native_path(u8"D:\\ws\\team.version-list") + u8"\r\n") != std::u8string::npos);
+    REQUIRE(content->find(u8"# 저장소: alpha (" + native_path(u8"C:\\work\\alpha") + u8")") != std::u8string::npos);
     REQUIRE(content->find(u8"첫 줄") != std::u8string::npos);
     REQUIRE(content->find(u8"둘째 줄") != std::u8string::npos);
     // 머리글은 한 번만 적힌다 (세션당 파일 하나).
@@ -278,7 +308,7 @@ TEST_CASE("The writer creates one file per repository and appends the header onc
     writer.append(gitman::project_id { u8"beta" }, make_entry(u8"beta 줄"));
     writer.flush();
     REQUIRE(files.file_count() == 2);
-    const std::optional<std::u8string> beta { files.path_of(u8".team.version-list.log\\beta") };
+    const std::optional<std::u8string> beta { files.path_of(native_path(u8".team.version-list.log\\beta")) };
     REQUIRE(beta.has_value());
 }
 
@@ -308,26 +338,26 @@ TEST_CASE("A document change while the writer creates a log folder keeps the old
     files.hold_directories();
     gitman::file_log_writer writer { files };
 
-    writer.set_document(u8"D:\\ws\\first.version-list", make_targets({ { u8"alpha", u8"C:\\work\\alpha" } }));
+    writer.set_document(native_path(u8"D:\\ws\\first.version-list"), make_targets({ { u8"alpha", native_path(u8"C:\\work\\alpha") } }));
     writer.append(gitman::project_id { u8"alpha" }, make_entry(u8"이전 문서 줄"));
     REQUIRE(files.wait_for_directory_call());
 
-    writer.set_document(u8"D:\\ws\\second.version-list", make_targets({ { u8"beta", u8"C:\\work\\beta" } }));
-    writer.set_document(u8"D:\\ws\\third.version-list", make_targets({ { u8"gamma", u8"C:\\work\\gamma" } }));
+    writer.set_document(native_path(u8"D:\\ws\\second.version-list"), make_targets({ { u8"beta", native_path(u8"C:\\work\\beta") } }));
+    writer.set_document(native_path(u8"D:\\ws\\third.version-list"), make_targets({ { u8"gamma", native_path(u8"C:\\work\\gamma") } }));
     files.release_directories();
     writer.flush();
 
     // 이전 문서의 남은 항목은 이전 문서의 폴더와 머리글로 남는다.
-    const std::optional<std::u8string> content { files.content_of(u8".first.version-list.log\\alpha") };
+    const std::optional<std::u8string> content { files.content_of(native_path(u8".first.version-list.log\\alpha")) };
     REQUIRE(content.has_value());
-    REQUIRE(content->starts_with(u8"# 문서: D:\\ws\\first.version-list\r\n"));
+    REQUIRE(content->starts_with(u8"# 문서: " + native_path(u8"D:\\ws\\first.version-list") + u8"\r\n"));
     REQUIRE(content->find(u8"이전 문서 줄") != std::u8string::npos);
     REQUIRE(writer.take_failure().has_value() == false);
 
     // 묶음을 끝낸 뒤에는 새 문서에 쓴다.
     writer.append(gitman::project_id { u8"gamma" }, make_entry(u8"새 문서 줄"));
     writer.flush();
-    const std::optional<std::u8string> current { files.content_of(u8".third.version-list.log\\gamma") };
+    const std::optional<std::u8string> current { files.content_of(native_path(u8".third.version-list.log\\gamma")) };
     REQUIRE(current.has_value());
     REQUIRE(current->find(u8"새 문서 줄") != std::u8string::npos);
 }

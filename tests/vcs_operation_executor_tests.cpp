@@ -1,6 +1,7 @@
 #include "infrastructure/vcs_operation_executor.h"
 #include "infrastructure/cmd_target_inspection.h"
 
+#include "helpers/platform_test_support.h"
 #include "helpers/vcs_test_doubles.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -216,11 +217,11 @@ TEST_CASE("The executor loads documents through the store", "[executor][app]")
     gitman::operation_request request {};
     request.operation_id = 5;
     request.kind = gitman::operation_kind::load_document;
-    request.document_path = u8"C:\\work\\p.version-list";
+    request.document_path = gitman::test::native_path(u8"C:\\work\\p.version-list");
     fixture.run(request);
 
     REQUIRE(fixture.store.load_count() == 1u);
-    REQUIRE(fixture.store.last_path() == u8"C:\\work\\p.version-list");
+    REQUIRE(fixture.store.last_path() == gitman::test::native_path(u8"C:\\work\\p.version-list"));
     REQUIRE(fixture.emitted.size() == 1u);
     const auto* const event { std::get_if<gitman::document_loaded_event>(&fixture.emitted.front()) };
     REQUIRE(event != nullptr);
@@ -265,7 +266,7 @@ TEST_CASE("The executor saves documents through the store and reports the new re
     gitman::operation_request request {};
     request.operation_id = 7;
     request.kind = gitman::operation_kind::save_document;
-    request.document_path = u8"C:\\work\\p.version-list";
+    request.document_path = gitman::test::native_path(u8"C:\\work\\p.version-list");
     gitman::workspace_document document {};
     document.document_path = request.document_path;
     gitman::project_definition first {};
@@ -279,7 +280,7 @@ TEST_CASE("The executor saves documents through the store and reports the new re
     fixture.run(request);
 
     REQUIRE(fixture.store.save_count() == 1u);
-    REQUIRE(fixture.store.last_path() == u8"C:\\work\\p.version-list");
+    REQUIRE(fixture.store.last_path() == gitman::test::native_path(u8"C:\\work\\p.version-list"));
     REQUIRE(fixture.store.saved_order() == std::vector<std::u8string> { u8"beta", u8"alpha" });
     REQUIRE(fixture.emitted.size() == 1u);
     const auto* const event { std::get_if<gitman::document_saved_event>(&fixture.emitted.front()) };
@@ -326,8 +327,8 @@ TEST_CASE("A failed or empty save still emits a final saved event", "[executor][
 TEST_CASE("A git hinted card without tools reports tool unavailability without processes", "[executor][app]")
 {
     executor_fixture fixture {};
-    fixture.probe.add_directory(u8"C:\\work\\repo");
-    fixture.run(make_query(u8"C:\\work\\repo", gitman::vcs_hint::git));
+    fixture.probe.add_directory(gitman::test::native_path(u8"C:\\work\\repo"));
+    fixture.run(make_query(gitman::test::native_path(u8"C:\\work\\repo"), gitman::vcs_hint::git));
 
     REQUIRE(fixture.emitted.size() == 1u);
     const auto* const event { std::get_if<gitman::query_completed_event>(&fixture.emitted.front()) };
@@ -347,9 +348,9 @@ TEST_CASE("Automatic cards pick their provider from the stage five markers", "[e
     SECTION(".svn 표식은 SVN provider를 고른다")
     {
         executor_fixture fixture {};
-        fixture.probe.add_directory(u8"C:\\work\\copy");
-        fixture.probe.add_directory(u8"C:\\work\\copy\\.svn");
-        fixture.run(make_query(u8"C:\\work\\copy", gitman::vcs_hint::automatic));
+        fixture.probe.add_directory(gitman::test::native_path(u8"C:\\work\\copy"));
+        fixture.probe.add_directory(gitman::test::native_path(u8"C:\\work\\copy\\.svn"));
+        fixture.run(make_query(gitman::test::native_path(u8"C:\\work\\copy"), gitman::vcs_hint::automatic));
 
         const auto* const event { std::get_if<gitman::query_completed_event>(&fixture.emitted.front()) };
         REQUIRE(event != nullptr);
@@ -359,9 +360,9 @@ TEST_CASE("Automatic cards pick their provider from the stage five markers", "[e
     SECTION(".git 표식은 Git provider를 고른다")
     {
         executor_fixture fixture {};
-        fixture.probe.add_directory(u8"C:\\work\\repo");
-        fixture.probe.add_directory(u8"C:\\work\\repo\\.git");
-        fixture.run(make_query(u8"C:\\work\\repo", gitman::vcs_hint::automatic));
+        fixture.probe.add_directory(gitman::test::native_path(u8"C:\\work\\repo"));
+        fixture.probe.add_directory(gitman::test::native_path(u8"C:\\work\\repo\\.git"));
+        fixture.run(make_query(gitman::test::native_path(u8"C:\\work\\repo"), gitman::vcs_hint::automatic));
 
         const auto* const event { std::get_if<gitman::query_completed_event>(&fixture.emitted.front()) };
         REQUIRE(event != nullptr);
@@ -372,8 +373,8 @@ TEST_CASE("Automatic cards pick their provider from the stage five markers", "[e
 TEST_CASE("A refresh emits the local result first and the remote result last", "[executor][app]")
 {
     executor_fixture fixture {};
-    fixture.probe.add_directory(u8"C:\\work\\repo");
-    fixture.run(make_query(u8"C:\\work\\repo", gitman::vcs_hint::git, gitman::operation_kind::refresh));
+    fixture.probe.add_directory(gitman::test::native_path(u8"C:\\work\\repo"));
+    fixture.run(make_query(gitman::test::native_path(u8"C:\\work\\repo"), gitman::vcs_hint::git, gitman::operation_kind::refresh));
 
     REQUIRE(fixture.emitted.size() == 2u);
     const auto* const local { std::get_if<gitman::query_completed_event>(&fixture.emitted[0]) };
@@ -391,8 +392,8 @@ TEST_CASE("A refresh emits the local result first and the remote result last", "
 TEST_CASE("An update without tools reports a blocked change without processes", "[executor][app]")
 {
     executor_fixture fixture {};
-    fixture.probe.add_directory(u8"C:\\work\\repo");
-    fixture.run(make_query(u8"C:\\work\\repo", gitman::vcs_hint::git, gitman::operation_kind::update));
+    fixture.probe.add_directory(gitman::test::native_path(u8"C:\\work\\repo"));
+    fixture.run(make_query(gitman::test::native_path(u8"C:\\work\\repo"), gitman::vcs_hint::git, gitman::operation_kind::update));
 
     REQUIRE(fixture.emitted.size() == 1u);
     const auto* const event { std::get_if<gitman::change_completed_event>(&fixture.emitted.front()) };
@@ -407,8 +408,8 @@ TEST_CASE("An update without tools reports a blocked change without processes", 
 TEST_CASE("A switch without a target is rejected before any command", "[executor][app]")
 {
     executor_fixture fixture {};
-    fixture.probe.add_directory(u8"C:\\work\\repo");
-    fixture.run(make_query(u8"C:\\work\\repo", gitman::vcs_hint::git, gitman::operation_kind::switch_to));
+    fixture.probe.add_directory(gitman::test::native_path(u8"C:\\work\\repo"));
+    fixture.run(make_query(gitman::test::native_path(u8"C:\\work\\repo"), gitman::vcs_hint::git, gitman::operation_kind::switch_to));
 
     REQUIRE(fixture.emitted.size() == 1u);
     const auto* const event { std::get_if<gitman::change_completed_event>(&fixture.emitted.front()) };
@@ -423,8 +424,8 @@ TEST_CASE("A switch without a target is rejected before any command", "[executor
 TEST_CASE("A candidate query without tools still emits its event", "[executor][app]")
 {
     executor_fixture fixture {};
-    fixture.probe.add_directory(u8"C:\\work\\repo");
-    fixture.run(make_query(u8"C:\\work\\repo", gitman::vcs_hint::git, gitman::operation_kind::query_switch_candidates));
+    fixture.probe.add_directory(gitman::test::native_path(u8"C:\\work\\repo"));
+    fixture.run(make_query(gitman::test::native_path(u8"C:\\work\\repo"), gitman::vcs_hint::git, gitman::operation_kind::query_switch_candidates));
 
     REQUIRE(fixture.emitted.size() == 1u);
     const auto* const event { std::get_if<gitman::switch_candidates_event>(&fixture.emitted.front()) };
@@ -438,13 +439,13 @@ TEST_CASE("A candidate query without tools still emits its event", "[executor][a
 TEST_CASE("An SVN directory query crosses the executor boundary", "[executor][app][svn][browser]")
 {
     executor_fixture fixture {};
-    fixture.probe.add_directory(u8"C:\\work\\repo");
-    fixture.probe.add_file(u8"C:\\tools\\svn.exe");
+    fixture.probe.add_directory(gitman::test::native_path(u8"C:\\work\\repo"));
+    fixture.probe.add_file(gitman::test::native_executable(u8"C:\\tools\\svn.exe"));
     fixture.runner.push_response({ gitman::process_completion::exited, 0, u8"svn, version 1.14.5 (r1922182)\n", {} });
     fixture.runner.push_response({ gitman::process_completion::exited, 0, u8"branches/\nREADME.txt\ntrunk/\n", {} });
 
-    gitman::operation_request request { make_query(u8"C:\\work\\repo", gitman::vcs_hint::subversion, gitman::operation_kind::query_svn_directory) };
-    request.settings.svn_executable = u8"C:\\tools\\svn.exe";
+    gitman::operation_request request { make_query(gitman::test::native_path(u8"C:\\work\\repo"), gitman::vcs_hint::subversion, gitman::operation_kind::query_svn_directory) };
+    request.settings.svn_executable = gitman::test::native_executable(u8"C:\\tools\\svn.exe");
     request.svn_repository_root_url = u8"https://svn.example.com/repo";
     request.svn_directory_url = u8"https://svn.example.com/repo";
     fixture.run(request);
@@ -462,8 +463,8 @@ TEST_CASE("An SVN directory query crosses the executor boundary", "[executor][ap
 TEST_CASE("Change operations stream their process output as log events before the final event", "[executor][app]")
 {
     executor_fixture fixture {};
-    fixture.probe.add_directory(u8"C:\\work\\repo");
-    fixture.probe.add_file(u8"C:\\tools\\git.exe");
+    fixture.probe.add_directory(gitman::test::native_path(u8"C:\\work\\repo"));
+    fixture.probe.add_file(gitman::test::native_executable(u8"C:\\tools\\git.exe"));
 
     // 지정 경로의 git이 존재하므로 도구 조사는 `--version` 하나만 실행한다.
     gitman::testing::fake_process_runner::response version {};
@@ -476,8 +477,8 @@ TEST_CASE("Change operations stream their process output as log events before th
     output.standard_error = u8"error-line\n";
     fixture.runner.set_default_response(output);
 
-    gitman::operation_request request { make_query(u8"C:\\work\\repo", gitman::vcs_hint::git, gitman::operation_kind::update) };
-    request.settings.git_executable = u8"C:\\tools\\git.exe";
+    gitman::operation_request request { make_query(gitman::test::native_path(u8"C:\\work\\repo"), gitman::vcs_hint::git, gitman::operation_kind::update) };
+    request.settings.git_executable = gitman::test::native_executable(u8"C:\\tools\\git.exe");
     fixture.run(request);
 
     REQUIRE(fixture.emitted.size() >= 2u);
@@ -510,8 +511,8 @@ TEST_CASE("Tool discovery results are cached per settings", "[executor][app]")
     executor_fixture fixture {};
     // 존재하지 않는 지정 경로는 probe 확인으로 끝나 프로세스 없이 path_invalid가
     // 된다. cache가 동작하면 두 번째 조회는 같은 결과를 재사용한다.
-    gitman::operation_request request { make_query(u8"C:\\work\\repo", gitman::vcs_hint::git) };
-    request.settings.git_executable = u8"C:\\tools\\missing-git.exe";
+    gitman::operation_request request { make_query(gitman::test::native_path(u8"C:\\work\\repo"), gitman::vcs_hint::git) };
+    request.settings.git_executable = gitman::test::native_executable(u8"C:\\tools\\missing-git.exe");
     fixture.run(request);
     fixture.run(request);
 

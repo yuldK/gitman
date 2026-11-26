@@ -1,6 +1,7 @@
 #include "application/app_commands.h"
 #include "application/logic_controller.h"
 #include "domain/local_changes.h"
+#include "helpers/platform_test_support.h"
 #include "helpers/ui_test_support.h"
 #include "presentation/ui/local_changes_dialog_element.h"
 
@@ -45,14 +46,14 @@ namespace {
         dialog_fixture()
         {
             controller.handle(gitman::window_metrics_intent { 800.0f, 600.0f, 1.0f });
-            controller.handle(gitman::open_document_intent { u8"C:\\work\\p.version-list" });
+            controller.handle(gitman::open_document_intent { gitman::test::native_path(u8"C:\\work\\p.version-list") });
             gitman::document_loaded_event loaded {};
             gitman::workspace_document document {};
-            document.document_path = u8"C:\\work\\p.version-list";
+            document.document_path = gitman::test::native_path(u8"C:\\work\\p.version-list");
             gitman::project_definition alpha {};
             alpha.id.value = u8"alpha";
             alpha.display_name = u8"alpha";
-            alpha.path.original = u8"C:\\work\\alpha";
+            alpha.path.original = gitman::test::native_path(u8"C:\\work\\alpha");
             alpha.path.normalized = alpha.path.original;
             document.projects.push_back(std::move(alpha));
             loaded.document = { std::move(document) };
@@ -254,11 +255,11 @@ TEST_CASE("Rows carry untracked flags, absolute paths, and open buttons", "[ui][
     const auto view { fixture.controller.make_view_snapshot() };
     // 미추적·디렉터리 표시와 외부 열기용 절대 경로가 행에 실린다.
     REQUIRE(view->local_changes_dialog->rows[0].untracked == false);
-    // 상대 경로의 `/` 구분자는 Windows 구분자로 통일된다 (explorer /select 요구).
-    REQUIRE(view->local_changes_dialog->rows[0].absolute_path == u8"C:\\work\\alpha\\src\\a.txt");
+    // 상대 경로의 `/` 구분자는 이 OS의 구분자로 통일된다 (Windows에서는 explorer /select 요구).
+    REQUIRE(view->local_changes_dialog->rows[0].absolute_path == gitman::test::native_path(u8"C:\\work\\alpha\\src\\a.txt"));
     REQUIRE(view->local_changes_dialog->rows[1].untracked);
     REQUIRE(view->local_changes_dialog->rows[1].directory);
-    REQUIRE(view->local_changes_dialog->rows[1].absolute_path == u8"C:\\work\\alpha\\new-dir");
+    REQUIRE(view->local_changes_dialog->rows[1].absolute_path == gitman::test::native_path(u8"C:\\work\\alpha\\new-dir"));
 
     const auto tree { make_tree(*view) };
 
@@ -268,14 +269,14 @@ TEST_CASE("Rows carry untracked flags, absolute paths, and open buttons", "[ui][
     const luil::app_ui_command* const vscode { as_app_command(vscode_actions) };
     REQUIRE(vscode != nullptr);
     REQUIRE(gitman::parse_app_command(vscode->command) == gitman::app_command::open_in_vscode);
-    REQUIRE(vscode->argument == u8"C:\\work\\alpha\\src\\a.txt");
+    REQUIRE(vscode->argument == gitman::test::native_path(u8"C:\\work\\alpha\\src\\a.txt"));
 
     const luil::ui_element_id explorer_id { gitman::ui::kind_local_changes_open_explorer, gitman::ui::local_changes_item_id(1).owner };
     const auto explorer_actions { click_action(*tree, explorer_id) };
     const luil::app_ui_command* const explorer { as_app_command(explorer_actions) };
     REQUIRE(explorer != nullptr);
     REQUIRE(gitman::parse_app_command(explorer->command) == gitman::app_command::open_in_explorer_select);
-    REQUIRE(explorer->argument == u8"C:\\work\\alpha\\new-dir");
+    REQUIRE(explorer->argument == gitman::test::native_path(u8"C:\\work\\alpha\\new-dir"));
 }
 
 TEST_CASE("Scrollbars appear only when the list or diff overflows", "[ui][local-changes]")

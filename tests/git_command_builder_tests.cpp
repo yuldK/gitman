@@ -1,6 +1,8 @@
 #include "application/process_request.h"
 #include "infrastructure/git_command_builder.h"
 
+#include "helpers/platform_test_support.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
@@ -10,8 +12,8 @@
 #include <vector>
 
 namespace {
-    constexpr std::u8string_view git_executable { u8"C:\\Program Files\\Git\\cmd\\git.exe" };
-    constexpr std::u8string_view working_directory { u8"D:\\작업 공간\\repo 😀" };
+    const std::u8string git_executable { gitman::test::native_executable(u8"C:\\Program Files\\Git\\cmd\\git.exe") };
+    const std::u8string working_directory { gitman::test::native_path(u8"D:\\작업 공간\\repo 😀") };
     // 공통 인자는 `-c` 쌍 3개와 `--no-pager`다. 명령 인자는 그 뒤에서 시작한다.
     constexpr std::size_t command_argument_offset { 7 };
 

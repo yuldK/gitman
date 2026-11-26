@@ -1,6 +1,8 @@
 #include "application/process_request.h"
 #include "infrastructure/svn_command_builder.h"
 
+#include "helpers/platform_test_support.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
@@ -9,9 +11,9 @@
 #include <vector>
 
 namespace {
-    constexpr std::u8string_view svn_executable { u8"C:\\Program Files\\TortoiseSVN\\bin\\svn.exe" };
-    constexpr std::u8string_view svnversion_executable { u8"C:\\Program Files\\TortoiseSVN\\bin\\svnversion.exe" };
-    constexpr std::u8string_view working_directory { u8"D:\\작업 공간\\작업 복사본" };
+    const std::u8string svn_executable { gitman::test::native_executable(u8"C:\\Program Files\\TortoiseSVN\\bin\\svn.exe") };
+    const std::u8string svnversion_executable { gitman::test::native_executable(u8"C:\\Program Files\\TortoiseSVN\\bin\\svnversion.exe") };
+    const std::u8string working_directory { gitman::test::native_path(u8"D:\\작업 공간\\작업 복사본") };
 } // namespace
 
 TEST_CASE("SVN info requests ask for one machine readable value", "[infrastructure][svn][command]")

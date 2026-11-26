@@ -1,5 +1,7 @@
 #include "infrastructure/json_workspace_document.h"
 
+#include "helpers/platform_test_support.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
@@ -15,7 +17,7 @@
 #endif
 
 namespace {
-    constexpr std::u8string_view test_document_path { u8"E:/work/example.version-list" };
+    const std::u8string test_document_path { gitman::test::native_path(u8"E:/work/example.version-list") };
 
     bool u8_equal(const std::u8string_view left, const std::u8string_view right) noexcept
     {
@@ -41,6 +43,13 @@ namespace {
             if (diagnostic.code == code && diagnostic.source.json_pointer == json_pointer)
                 return &diagnostic;
         return nullptr;
+    }
+
+    // fixture 원문의 `from`을 모두 `to`로 바꾼다. Windows 꼴로 적힌 fixture 경로를 이 OS의 꼴로 옮길 때 쓴다.
+    [[maybe_unused]] void replace_text(std::u8string& text, const std::u8string_view from, const std::u8string_view to)
+    {
+        for (std::size_t position { text.find(from) }; position != std::u8string::npos; position = text.find(from, position + to.size()))
+            text.replace(position, from.size(), to);
     }
 
     std::u8string document_with_project(const std::u8string_view project_json)
@@ -108,13 +117,18 @@ TEST_CASE("Schema parser loads complete and defaulted projects", "[workspace][sc
 
 TEST_CASE("Schema parser reads workspace settings and keeps unknown keys", "[workspace][schema][settings]")
 {
-    const std::u8string source { load_fixture("workspace-settings.version-list") };
+    std::u8string source { load_fixture("workspace-settings.version-list") };
+#if !defined(_WIN32)
+    // fixture는 Windows 꼴로 적혀 있다. POSIX에서 `C:/...`는 절대 경로가 아니므로 이 OS의 꼴로 옮겨 읽는다.
+    replace_text(source, u8"C:/Program Files/Git/cmd/git.exe", gitman::test::native_executable(u8"C:/Program Files/Git/cmd/git.exe"));
+    replace_text(source, u8"C:/repositories/alpha", gitman::test::native_path(u8"C:/repositories/alpha"));
+#endif
     const gitman::workspace_document_parse_result result { gitman::parse_workspace_document_json(source, test_document_path) };
 
     REQUIRE(result.document.has_value());
     REQUIRE_FALSE(result.has_errors());
     REQUIRE(result.document->projects.size() == 1);
-    REQUIRE(result.document->settings.git_executable == std::optional<std::u8string> { u8"C:/Program Files/Git/cmd/git.exe" });
+    REQUIRE(result.document->settings.git_executable == std::optional<std::u8string> { gitman::test::native_executable(u8"C:/Program Files/Git/cmd/git.exe") });
     // 빈 값도 유효한 정의다("자동 탐색을 쓴다"). 키가 있으면 override로 읽는다.
     REQUIRE(result.document->settings.svn_executable == std::optional<std::u8string> { std::u8string {} });
     REQUIRE_FALSE(result.document->settings.empty());
@@ -190,11 +204,24 @@ TEST_CASE("Settings executables must be absolute or empty", "[workspace][schema]
     const gitman::workspace_document_parse_result root_result { gitman::parse_workspace_document_json(wrong_root, test_document_path) };
     REQUIRE(find_diagnostic(root_result, gitman::diagnostic_code::invalid_project_field, u8"/settings") != nullptr);
 
+#if defined(_WIN32)
     constexpr std::u8string_view unc { u8"{\"schema_version\":1,\"settings\":{\"svn_executable\":\"\\\\\\\\build\\\\tools\\\\svn.exe\"},\"projects\":[]}" };
     const gitman::workspace_document_parse_result unc_result { gitman::parse_workspace_document_json(unc, test_document_path) };
     REQUIRE_FALSE(unc_result.has_errors());
     REQUIRE(unc_result.document.has_value());
     REQUIRE(unc_result.document->settings.svn_executable == std::optional<std::u8string> { u8"\\\\build\\tools\\svn.exe" });
+#else
+    // POSIX는 `/`로 시작하는 경로만 절대 경로다. Windows의 드라이브 경로는 거부한다.
+    constexpr std::u8string_view posix { u8"{\"schema_version\":1,\"settings\":{\"svn_executable\":\"/opt/build/tools/svn\"},\"projects\":[]}" };
+    const gitman::workspace_document_parse_result posix_result { gitman::parse_workspace_document_json(posix, test_document_path) };
+    REQUIRE_FALSE(posix_result.has_errors());
+    REQUIRE(posix_result.document.has_value());
+    REQUIRE(posix_result.document->settings.svn_executable == std::optional<std::u8string> { u8"/opt/build/tools/svn" });
+
+    constexpr std::u8string_view drive { u8"{\"schema_version\":1,\"settings\":{\"svn_executable\":\"C:\\\\tools\\\\svn.exe\"},\"projects\":[]}" };
+    const gitman::workspace_document_parse_result drive_result { gitman::parse_workspace_document_json(drive, test_document_path) };
+    REQUIRE(find_diagnostic(drive_result, gitman::diagnostic_code::vcs_tool_path_invalid, u8"/settings/svn_executable") != nullptr);
+#endif
 }
 
 TEST_CASE("The settings query timeout accepts the allowed range and warns otherwise", "[workspace][schema][settings]")

@@ -1,4 +1,5 @@
 #include "domain/local_changes.h"
+#include "helpers/platform_test_support.h"
 #include "helpers/vcs_test_doubles.h"
 #include "infrastructure/git_command_builder.h"
 #include "infrastructure/git_repository_provider.h"
@@ -19,7 +20,7 @@
 // 로컬 변경의 파서·명령 조립·provider·diff 표시 모델이다. UI 계층을 들이지 않아
 // luil 어휘와 무관하다 (luil 이식 C2-4에서 `local_changes_tests.cpp`에서 나뉘었다).
 namespace {
-    constexpr std::u8string_view repository_path { u8"C:\\작업 공간\\repo" };
+    const std::u8string repository_path { gitman::test::native_path(u8"C:\\작업 공간\\repo") };
 
     std::u8string join_lines(const std::vector<std::u8string_view>& values)
     {
@@ -37,7 +38,7 @@ namespace {
         gitman::vcs_tool_info tool {};
         tool.kind = gitman::repository_kind::git;
         tool.availability = gitman::vcs_tool_availability::available;
-        tool.executable = u8"C:\\Program Files\\Git\\cmd\\git.exe";
+        tool.executable = gitman::test::native_executable(u8"C:\\Program Files\\Git\\cmd\\git.exe");
         tool.version = { 2, 52, 0 };
         return tool;
     }
@@ -98,14 +99,14 @@ TEST_CASE("Status entries map to local change entries with kinds", "[infrastruct
 
 TEST_CASE("Diff request builders quote the path and use the query class", "[infrastructure][local-changes][command]")
 {
-    const gitman::process_request git { gitman::make_git_diff_request(u8"C:\\tools\\git.exe", repository_path, u8"a b.txt") };
+    const gitman::process_request git { gitman::make_git_diff_request(gitman::test::native_executable(u8"C:\\tools\\git.exe"), repository_path, u8"a b.txt") };
     // 공통 인자 7개 뒤가 명령이다.
     REQUIRE(git.arguments.size() >= 5u);
     const std::vector<std::u8string> git_tail { git.arguments.end() - 5, git.arguments.end() };
     REQUIRE(git_tail == std::vector<std::u8string> { u8"diff", u8"HEAD", u8"--no-color", u8"--", u8"a b.txt" });
     REQUIRE(*git.timeout == std::chrono::milliseconds { 600000 });
 
-    const gitman::process_request svn { gitman::make_svn_diff_request(u8"C:\\tools\\svn.exe", repository_path, u8"dir\\file.txt") };
+    const gitman::process_request svn { gitman::make_svn_diff_request(gitman::test::native_executable(u8"C:\\tools\\svn.exe"), repository_path, u8"dir\\file.txt") };
     const std::vector<std::u8string> svn_tail { svn.arguments.end() - 3, svn.arguments.end() };
     REQUIRE(svn_tail == std::vector<std::u8string> { u8"diff", u8"--", u8"dir\\file.txt" });
     REQUIRE(svn.arguments.front() == u8"--non-interactive");
@@ -114,9 +115,9 @@ TEST_CASE("Diff request builders quote the path and use the query class", "[infr
 TEST_CASE("Untracked file reads become added lines with binary and directory guards", "[infrastructure][local-changes]")
 {
     gitman::testing::fake_vcs_file_probe probe {};
-    probe.add_file(u8"C:\\작업 공간\\repo\\새 파일.txt", u8"첫 줄\r\n둘째 줄\n마지막");
-    probe.add_file(u8"C:\\작업 공간\\repo\\binary.bin", std::u8string_view { u8"PK\0\3", 4 });
-    probe.add_directory(u8"C:\\작업 공간\\repo\\new-dir");
+    probe.add_file(gitman::test::native_path(u8"C:\\작업 공간\\repo\\새 파일.txt"), u8"첫 줄\r\n둘째 줄\n마지막");
+    probe.add_file(gitman::test::native_path(u8"C:\\작업 공간\\repo\\binary.bin"), std::u8string_view { u8"PK\0\3", 4 });
+    probe.add_directory(gitman::test::native_path(u8"C:\\작업 공간\\repo\\new-dir"));
 
     const gitman::file_diff_result text { gitman::read_untracked_file_diff(probe, repository_path, u8"새 파일.txt") };
     REQUIRE(text.lines == std::vector<std::u8string> { u8"+첫 줄", u8"+둘째 줄", u8"+마지막" });
@@ -173,7 +174,7 @@ TEST_CASE("The git provider lists local changes and fetches a tracked diff", "[i
 
     // 미추적 항목은 프로세스를 만들지 않고 probe로 내용을 읽는다.
     const std::size_t before { runner.request_count() };
-    probe.add_file(u8"C:\\작업 공간\\repo\\new.txt", u8"내용");
+    probe.add_file(gitman::test::native_path(u8"C:\\작업 공간\\repo\\new.txt"), u8"내용");
     const gitman::file_diff_result untracked { provider.query_file_diff(make_project(), listed.entries[1], {}) };
     REQUIRE(runner.request_count() == before);
     REQUIRE(untracked.lines == std::vector<std::u8string> { u8"+내용" });

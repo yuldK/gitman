@@ -414,11 +414,14 @@ TEST_CASE("Project store preserves shadow fields and canonical output", "[worksp
 
 TEST_CASE("Project store round-trips workspace settings and unknown keys", "[workspace][store][save][settings]")
 {
-    constexpr std::u8string_view source {
+    // 실행 파일 경로는 이 OS의 절대 경로여야 읽힌다. 두 꼴 모두 `\`가 없어 JSON 이스케이프 없이 끼워 넣는다.
+    const std::u8string git_executable { gitman::test::native_executable(u8"C:/tools/git.exe") };
+    const std::u8string svn_executable { gitman::test::native_executable(u8"D:/tools/svn/bin/svn.exe") };
+    const std::u8string source {
         u8R"({
     "schema_version": 1,
     "settings": {
-        "git_executable": "C:/tools/git.exe",
+        "git_executable": ")" + git_executable + u8R"(",
         "future_setting": { "keep": true }
     },
     "projects": []
@@ -433,25 +436,25 @@ TEST_CASE("Project store round-trips workspace settings and unknown keys", "[wor
     gitman::project_store_load_result loaded { store.load(fake_document_path) };
     REQUIRE(loaded.document.has_value());
     REQUIRE_FALSE(loaded.has_errors());
-    REQUIRE(loaded.document->settings.git_executable == std::optional<std::u8string> { u8"C:/tools/git.exe" });
+    REQUIRE(loaded.document->settings.git_executable == std::optional<std::u8string> { git_executable });
 
     // 환경설정 화면이 SVN 경로를 문서 override로 채우는 상황이다.
-    loaded.document->settings.svn_executable = { u8"D:/tools/svn/bin/svn.exe" };
+    loaded.document->settings.svn_executable = { svn_executable };
 
     const gitman::project_store_save_result saved { store.save(fake_document_path, *loaded.document, loaded.revision) };
     REQUIRE(saved.succeeded());
 
     const std::u8string* output { file_system.file_bytes(fake_document_path) };
     REQUIRE(output != nullptr);
-    REQUIRE(output->find(u8"\"git_executable\": \"C:/tools/git.exe\"") != std::u8string::npos);
-    REQUIRE(output->find(u8"\"svn_executable\": \"D:/tools/svn/bin/svn.exe\"") != std::u8string::npos);
+    REQUIRE(output->find(u8"\"git_executable\": \"" + git_executable + u8"\"") != std::u8string::npos);
+    REQUIRE(output->find(u8"\"svn_executable\": \"" + svn_executable + u8"\"") != std::u8string::npos);
     // 알 수 없는 키는 project 필드와 같은 정책으로 보존한다.
     REQUIRE(output->find(u8"\"future_setting\": {") != std::u8string::npos);
 
     const gitman::project_store_load_result reloaded { store.load(fake_document_path) };
     REQUIRE(reloaded.document.has_value());
-    REQUIRE(reloaded.document->settings.git_executable == std::optional<std::u8string> { u8"C:/tools/git.exe" });
-    REQUIRE(reloaded.document->settings.svn_executable == std::optional<std::u8string> { u8"D:/tools/svn/bin/svn.exe" });
+    REQUIRE(reloaded.document->settings.git_executable == std::optional<std::u8string> { git_executable });
+    REQUIRE(reloaded.document->settings.svn_executable == std::optional<std::u8string> { svn_executable });
 }
 
 TEST_CASE("Project store round-trips the document appearance", "[workspace][store][save][settings]")
@@ -574,13 +577,14 @@ TEST_CASE("Project store writes settings once a value is configured", "[workspac
     REQUIRE_FALSE(loaded.document.has_value());
 
     gitman::workspace_document document { empty_document(fake_document_path) };
-    document.settings.git_executable = u8"C:/tools/git.exe";
+    const std::u8string git_executable { gitman::test::native_executable(u8"C:/tools/git.exe") };
+    document.settings.git_executable = git_executable;
 
     const gitman::project_store_save_result saved { store.save(fake_document_path, document, loaded.revision) };
     REQUIRE(saved.succeeded());
 
-    constexpr std::u8string_view expected {
-        u8"{\r\n    \"schema_version\": 1,\r\n    \"settings\": {\r\n        \"git_executable\": \"C:/tools/git.exe\"\r\n    },\r\n    \"projects\": []\r\n}\r\n",
+    const std::u8string expected {
+        u8"{\r\n    \"schema_version\": 1,\r\n    \"settings\": {\r\n        \"git_executable\": \"" + git_executable + u8"\"\r\n    },\r\n    \"projects\": []\r\n}\r\n",
     };
     REQUIRE(u8_equal(file_system.last_candidate_bytes(), expected));
     // 지정하지 않은 SVN 경로는 빈 항목으로 채우지 않는다.

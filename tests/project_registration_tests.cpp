@@ -1,5 +1,6 @@
 #include "application/project_registration_service.h"
 #include "helpers/discovery_test_doubles.h"
+#include "helpers/platform_test_support.h"
 #include "infrastructure/json_project_store.h"
 #include "platform/win32/project_file_system.h"
 #include "platform/win32/workspace_document_file_system.h"
@@ -91,7 +92,7 @@ namespace {
     {
         gitman::discovery_candidate candidate {};
         candidate.directory_name = name;
-        candidate.absolute_path = std::u8string { u8"C:\\scan\\" } + std::u8string { name };
+        candidate.absolute_path = gitman::test::native_path(u8"C:\\scan\\") + std::u8string { name };
         candidate.normalized_path = candidate.absolute_path;
         candidate.kind = kind;
         return candidate;
@@ -100,7 +101,7 @@ namespace {
     gitman::workspace_document make_document()
     {
         gitman::workspace_document document {};
-        document.document_path = u8"C:\\workspace\\projects.version-list";
+        document.document_path = gitman::test::native_path(u8"C:\\workspace\\projects.version-list");
         return document;
     }
 
@@ -129,11 +130,11 @@ TEST_CASE("Selected candidates become project definitions with the confirmed kin
     gitman::project_registration_service service { store, resolver };
 
     gitman::workspace_document document { make_document() };
-    document.settings.git_executable = u8"C:\\tools\\git.exe";
+    document.settings.git_executable = gitman::test::native_executable(u8"C:\\tools\\git.exe");
     gitman::project_definition existing {};
     existing.id.value = u8"existing";
-    existing.path.original = u8"C:\\elsewhere\\existing";
-    existing.path.normalized = u8"C:\\elsewhere\\existing";
+    existing.path.original = gitman::test::native_path(u8"C:\\elsewhere\\existing");
+    existing.path.normalized = gitman::test::native_path(u8"C:\\elsewhere\\existing");
     document.projects.push_back(existing);
 
     const std::vector<gitman::discovery_candidate> selected {
@@ -152,13 +153,13 @@ TEST_CASE("Selected candidates become project definitions with the confirmed kin
     REQUIRE(saved.projects.size() == 3u);
     // 기존 항목과 문서 설정은 그대로 남는다.
     REQUIRE(saved.projects[0].id.value == u8"existing");
-    REQUIRE(saved.settings.git_executable == u8"C:\\tools\\git.exe");
+    REQUIRE(saved.settings.git_executable == gitman::test::native_executable(u8"C:\\tools\\git.exe"));
 
     const gitman::project_definition& git_project { saved.projects[1] };
     REQUIRE(git_project.id.value == u8"repo");
     REQUIRE(git_project.display_name == u8"repo");
-    REQUIRE(git_project.path.original == u8"C:\\scan\\repo");
-    REQUIRE(git_project.path.normalized == u8"C:\\scan\\repo");
+    REQUIRE(git_project.path.original == gitman::test::native_path(u8"C:\\scan\\repo"));
+    REQUIRE(git_project.path.normalized == gitman::test::native_path(u8"C:\\scan\\repo"));
     REQUIRE(git_project.hint == gitman::vcs_hint::git);
     REQUIRE(git_project.enabled);
     REQUIRE_FALSE(git_project.preferred_remote.has_value());
@@ -179,13 +180,13 @@ TEST_CASE("Registration ids stay unique against the document and the same batch"
     gitman::workspace_document document { make_document() };
     gitman::project_definition existing {};
     existing.id.value = u8"repo";
-    existing.path.normalized = u8"C:\\elsewhere\\repo";
+    existing.path.normalized = gitman::test::native_path(u8"C:\\elsewhere\\repo");
     document.projects.push_back(existing);
 
     // 같은 이름의 디렉터리가 다른 스캔 루트에서 온 경우다. 경로는 다르므로 등록은
     // 허용되고 id만 접미사로 달라진다.
     gitman::discovery_candidate other { make_candidate(u8"repo") };
-    other.absolute_path = u8"C:\\other-scan\\repo";
+    other.absolute_path = gitman::test::native_path(u8"C:\\other-scan\\repo");
     other.normalized_path = other.absolute_path;
 
     const std::vector<gitman::discovery_candidate> selected { other };
@@ -254,7 +255,7 @@ TEST_CASE("Duplicates against the document and inside the batch reject the selec
         gitman::workspace_document document { make_document() };
         gitman::project_definition existing {};
         existing.id.value = u8"existing";
-        existing.path.normalized = u8"C:\\scan\\repo";
+        existing.path.normalized = gitman::test::native_path(u8"C:\\scan\\repo");
         document.projects.push_back(existing);
 
         const std::vector<gitman::discovery_candidate> selected { make_candidate(u8"repo") };
@@ -287,8 +288,8 @@ TEST_CASE("Registered candidates round trip through the real store", "[discovery
         stream << "{\"schema_version\":1,\"custom_field\":7,\"settings\":{\"git_executable\":\"\",\"future_key\":true},\"projects\":[]}";
     }
 
-    const std::u8string repo { directory.make_directory(u8"scan\\repo") };
-    const std::u8string svn_copy { directory.make_directory(u8"scan\\svn-copy") };
+    const std::u8string repo { directory.make_directory(gitman::test::native_path(u8"scan\\repo")) };
+    const std::u8string svn_copy { directory.make_directory(gitman::test::native_path(u8"scan\\svn-copy")) };
 
     gitman::win32::workspace_document_file_system file_system {};
     const std::unique_ptr<gitman::project_path_resolver> resolver { gitman::win32::make_project_path_resolver() };
@@ -353,7 +354,7 @@ TEST_CASE("A concurrent modification refuses the save and keeps the file intact"
         stream << external;
     }
 
-    const std::u8string repo { directory.make_directory(u8"scan\\repo") };
+    const std::u8string repo { directory.make_directory(gitman::test::native_path(u8"scan\\repo")) };
     gitman::discovery_candidate candidate { make_candidate(u8"repo") };
     candidate.absolute_path = repo;
     candidate.normalized_path = resolver->resolve(repo, document_path).normalized;

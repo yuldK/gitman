@@ -1,6 +1,8 @@
 #include "application/discovery_service.h"
 #include "application/process_cancellation.h"
+#include "domain/path_syntax.h"
 #include "helpers/discovery_test_doubles.h"
+#include "helpers/platform_test_support.h"
 #include "helpers/vcs_test_doubles.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -32,7 +34,7 @@ namespace {
         }
     };
 
-    constexpr std::u8string_view scan_root { u8"C:\\scan" };
+    const std::u8string scan_root { gitman::test::native_path(u8"C:\\scan") };
 
     gitman::directory_entry make_entry(const std::u8string_view name, const bool is_directory = true, const bool is_reparse_point = false)
     {
@@ -41,12 +43,12 @@ namespace {
 
     void register_git_child(gitman::testing::fake_vcs_file_probe& probe, const std::u8string_view name)
     {
-        probe.add_directory(std::u8string { scan_root } + u8"\\" + std::u8string { name } + u8"\\.git");
+        probe.add_directory(scan_root + gitman::native_path_separator + std::u8string { name } + gitman::native_path_separator + u8".git");
     }
 
     void register_svn_child(gitman::testing::fake_vcs_file_probe& probe, const std::u8string_view name)
     {
-        probe.add_directory(std::u8string { scan_root } + u8"\\" + std::u8string { name } + u8"\\.svn");
+        probe.add_directory(scan_root + gitman::native_path_separator + std::u8string { name } + gitman::native_path_separator + u8".svn");
     }
 
     const gitman::discovery_candidate* find_candidate(const gitman::discovery_result& result, const std::u8string_view name)
@@ -61,13 +63,13 @@ namespace {
 TEST_CASE("Marker collection maps probe results onto the marker set", "[discovery][service]")
 {
     gitman::testing::fake_vcs_file_probe probe {};
-    probe.add_file(u8"C:\\scan\\child\\.git");
-    probe.add_directory(u8"C:\\scan\\child\\.svn");
-    probe.add_file(u8"C:\\scan\\child\\HEAD");
-    probe.add_directory(u8"C:\\scan\\child\\objects");
-    probe.add_directory(u8"C:\\scan\\child\\refs");
+    probe.add_file(gitman::test::native_path(u8"C:\\scan\\child\\.git"));
+    probe.add_directory(gitman::test::native_path(u8"C:\\scan\\child\\.svn"));
+    probe.add_file(gitman::test::native_path(u8"C:\\scan\\child\\HEAD"));
+    probe.add_directory(gitman::test::native_path(u8"C:\\scan\\child\\objects"));
+    probe.add_directory(gitman::test::native_path(u8"C:\\scan\\child\\refs"));
 
-    const gitman::repository_marker_set markers { gitman::collect_repository_markers(probe, u8"C:\\scan\\child") };
+    const gitman::repository_marker_set markers { gitman::collect_repository_markers(probe, gitman::test::native_path(u8"C:\\scan\\child")) };
     REQUIRE_FALSE(markers.probe_failed);
     REQUIRE_FALSE(markers.has_git_directory);
     REQUIRE(markers.has_git_file);
@@ -78,9 +80,9 @@ TEST_CASE("Marker collection maps probe results onto the marker set", "[discover
 
     // `.git`이 디렉터리인 경우와 `.svn`이 파일인 경우의 구분도 확인한다.
     gitman::testing::fake_vcs_file_probe other {};
-    other.add_directory(u8"C:\\scan\\other\\.git");
-    other.add_file(u8"C:\\scan\\other\\.svn");
-    const gitman::repository_marker_set other_markers { gitman::collect_repository_markers(other, u8"C:\\scan\\other") };
+    other.add_directory(gitman::test::native_path(u8"C:\\scan\\other\\.git"));
+    other.add_file(gitman::test::native_path(u8"C:\\scan\\other\\.svn"));
+    const gitman::repository_marker_set other_markers { gitman::collect_repository_markers(other, gitman::test::native_path(u8"C:\\scan\\other")) };
     REQUIRE(other_markers.has_git_directory);
     REQUIRE_FALSE(other_markers.has_git_file);
     REQUIRE_FALSE(other_markers.has_svn_directory);
@@ -137,10 +139,10 @@ TEST_CASE("Discovery classifies children and sorts candidates deterministically"
     register_git_child(probe, u8"zulu");
     register_git_child(probe, u8"Alpha");
     register_svn_child(probe, u8"svn-copy");
-    probe.add_file(u8"C:\\scan\\bare-store\\HEAD");
-    probe.add_directory(u8"C:\\scan\\bare-store\\objects");
-    probe.add_directory(u8"C:\\scan\\bare-store\\refs");
-    probe.add_file(u8"C:\\scan\\linked\\.git");
+    probe.add_file(gitman::test::native_path(u8"C:\\scan\\bare-store\\HEAD"));
+    probe.add_directory(gitman::test::native_path(u8"C:\\scan\\bare-store\\objects"));
+    probe.add_directory(gitman::test::native_path(u8"C:\\scan\\bare-store\\refs"));
+    probe.add_file(gitman::test::native_path(u8"C:\\scan\\linked\\.git"));
 
     fake_project_path_resolver resolver {};
     gitman::discovery_service service { enumerator, probe, resolver };
@@ -162,8 +164,8 @@ TEST_CASE("Discovery classifies children and sorts candidates deterministically"
     REQUIRE(git_candidate != nullptr);
     REQUIRE(git_candidate->kind == gitman::repository_kind::git);
     REQUIRE(git_candidate->selectable());
-    REQUIRE(git_candidate->absolute_path == u8"C:\\scan\\zulu");
-    REQUIRE(git_candidate->normalized_path == u8"C:\\scan\\zulu");
+    REQUIRE(git_candidate->absolute_path == gitman::test::native_path(u8"C:\\scan\\zulu"));
+    REQUIRE(git_candidate->normalized_path == gitman::test::native_path(u8"C:\\scan\\zulu"));
 
     const gitman::discovery_candidate* const linked { find_candidate(result, u8"linked") };
     REQUIRE(linked != nullptr);
@@ -226,14 +228,14 @@ TEST_CASE("Discovery marks candidates that are already registered", "[discovery]
     gitman::workspace_document document {};
     gitman::project_definition active {};
     active.id.value = u8"active";
-    active.path.normalized = u8"C:\\scan\\active";
+    active.path.normalized = gitman::test::native_path(u8"C:\\scan\\active");
     document.projects.push_back(active);
 
     // 비활성 프로젝트도 문서에 있는 항목이므로 중복이다 (계획 4.5).
     gitman::project_definition disabled {};
     disabled.id.value = u8"disabled";
     disabled.enabled = false;
-    disabled.path.normalized = u8"C:\\scan\\disabled";
+    disabled.path.normalized = gitman::test::native_path(u8"C:\\scan\\disabled");
     document.projects.push_back(disabled);
 
     fake_project_path_resolver resolver {};
@@ -257,7 +259,7 @@ TEST_CASE("An existing exclusion is not replaced by the duplicate marker", "[dis
     gitman::workspace_document document {};
     gitman::project_definition registered {};
     registered.id.value = u8"junction";
-    registered.path.normalized = u8"C:\\scan\\junction";
+    registered.path.normalized = gitman::test::native_path(u8"C:\\scan\\junction");
     document.projects.push_back(registered);
 
     gitman::testing::fake_vcs_file_probe probe {};
@@ -282,7 +284,7 @@ TEST_CASE("Discovery reports whether the scan root itself is a repository", "[di
     SECTION("작업 복사본 루트")
     {
         gitman::testing::fake_vcs_file_probe probe {};
-        probe.add_directory(u8"C:\\scan\\.git");
+        probe.add_directory(gitman::test::native_path(u8"C:\\scan\\.git"));
         gitman::discovery_service service { enumerator, probe, resolver };
         const gitman::discovery_result result { service.discover_children(scan_root, {}, {}) };
         REQUIRE(result.completed);
@@ -292,9 +294,9 @@ TEST_CASE("Discovery reports whether the scan root itself is a repository", "[di
     SECTION("bare 저장소 루트도 저장소다")
     {
         gitman::testing::fake_vcs_file_probe probe {};
-        probe.add_file(u8"C:\\scan\\HEAD");
-        probe.add_directory(u8"C:\\scan\\objects");
-        probe.add_directory(u8"C:\\scan\\refs");
+        probe.add_file(gitman::test::native_path(u8"C:\\scan\\HEAD"));
+        probe.add_directory(gitman::test::native_path(u8"C:\\scan\\objects"));
+        probe.add_directory(gitman::test::native_path(u8"C:\\scan\\refs"));
         gitman::discovery_service service { enumerator, probe, resolver };
         const gitman::discovery_result result { service.discover_children(scan_root, {}, {}) };
         REQUIRE(result.completed);

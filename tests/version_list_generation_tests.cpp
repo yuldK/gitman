@@ -1,6 +1,8 @@
 #include "application/version_list_generation_service.h"
 
+#include "domain/path_syntax.h"
 #include "helpers/discovery_test_doubles.h"
+#include "helpers/platform_test_support.h"
 #include "helpers/vcs_test_doubles.h"
 #include "infrastructure/json_project_store.h"
 #include "platform/win32/project_file_system.h"
@@ -119,8 +121,8 @@ namespace {
         gitman::workspace_document last_saved_ {};
     };
 
-    constexpr std::u8string_view scan_root { u8"C:\\scan" };
-    constexpr std::u8string_view output_path { u8"C:\\scan\\projects.version-list" };
+    const std::u8string scan_root { gitman::test::native_path(u8"C:\\scan") };
+    const std::u8string output_path { gitman::test::native_path(u8"C:\\scan\\projects.version-list") };
 
     gitman::directory_entry make_entry(const std::u8string_view name, const bool is_directory = true, const bool is_reparse_point = false)
     {
@@ -140,12 +142,12 @@ namespace {
 
         void register_git_child(const std::u8string_view name)
         {
-            probe.add_directory(std::u8string { scan_root } + u8"\\" + std::u8string { name } + u8"\\.git");
+            probe.add_directory(scan_root + gitman::native_path_separator + std::u8string { name } + gitman::native_path_separator + u8".git");
         }
 
         void register_svn_child(const std::u8string_view name)
         {
-            probe.add_directory(std::u8string { scan_root } + u8"\\" + std::u8string { name } + u8"\\.svn");
+            probe.add_directory(scan_root + gitman::native_path_separator + std::u8string { name } + gitman::native_path_separator + u8".svn");
         }
     };
 
@@ -178,7 +180,7 @@ TEST_CASE("Generation rejects invalid roots and output paths without touching th
 
     SECTION("확장자가 다른 출력 경로")
     {
-        const gitman::version_list_generation_result result { fixture.service.generate(scan_root, u8"C:\\scan\\projects.json", {}) };
+        const gitman::version_list_generation_result result { fixture.service.generate(scan_root, gitman::test::native_path(u8"C:\\scan\\projects.json"), {}) };
         REQUIRE(has_diagnostic(result.diagnostics, gitman::diagnostic_code::generation_request_invalid));
     }
 
@@ -227,7 +229,7 @@ TEST_CASE("Generation collects depth-one repositories into a new document", "[di
     REQUIRE(saved.projects.size() == 2u);
     REQUIRE(saved.projects[0].id.value == u8"alpha");
     REQUIRE(saved.projects[0].hint == gitman::vcs_hint::git);
-    REQUIRE(saved.projects[0].path.original == u8"C:\\scan\\alpha");
+    REQUIRE(saved.projects[0].path.original == gitman::test::native_path(u8"C:\\scan\\alpha"));
     REQUIRE(saved.projects[1].id.value == u8"beta");
     REQUIRE(saved.projects[1].hint == gitman::vcs_hint::subversion);
     REQUIRE(result.document->projects.size() == 2u);
@@ -251,7 +253,7 @@ TEST_CASE("Generation refuses to create a document when no repositories are foun
 
     SECTION("스캔 루트 자체가 저장소")
     {
-        fixture.probe.add_directory(std::u8string { scan_root } + u8"\\.git");
+        fixture.probe.add_directory(scan_root + gitman::native_path_separator + u8".git");
         const gitman::version_list_generation_result result { fixture.service.generate(scan_root, output_path, {}) };
         REQUIRE_FALSE(result.succeeded);
         REQUIRE(has_diagnostic(result.diagnostics, gitman::diagnostic_code::generation_no_repositories));
@@ -276,8 +278,8 @@ TEST_CASE("Generation writes a loadable document from a real directory tree", "[
 {
     const gitman::testing::scoped_scan_directory scan {};
     REQUIRE(scan.available());
-    static_cast<void>(scan.make_directory(u8"alpha\\.git"));
-    static_cast<void>(scan.make_directory(u8"beta\\.svn"));
+    static_cast<void>(scan.make_directory(gitman::test::native_path(u8"alpha\\.git")));
+    static_cast<void>(scan.make_directory(gitman::test::native_path(u8"beta\\.svn")));
     static_cast<void>(scan.make_directory(u8"plain"));
 
     gitman::win32::workspace_document_file_system file_system {};

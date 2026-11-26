@@ -1,8 +1,11 @@
+#include "domain/path_syntax.h"
 #include "helpers/discovery_test_doubles.h"
 #include "platform/win32/win32_directory_enumerator.h"
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cerrno>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -90,14 +93,19 @@ TEST_CASE("Win32 enumeration fails with the native error for a missing path", "[
 {
     const scoped_test_directory directory {};
     REQUIRE(directory.available());
-    const std::u8string missing { std::u8string { directory.root() } + u8"\\does-not-exist" };
+    const std::u8string missing { std::u8string { directory.root() } + gitman::native_path_separator + u8"does-not-exist" };
 
     const gitman::directory_listing listing { gitman::win32::enumerate_directory(missing) };
     REQUIRE_FALSE(listing.succeeded);
     REQUIRE(listing.entries.empty());
     REQUIRE(listing.native_error.has_value());
+#if defined(_WIN32)
     // ERROR_PATH_NOT_FOUND다. 사라진 스캔 루트를 다른 실패와 구분할 수 있어야 한다.
     REQUIRE(*listing.native_error == 3u);
+#else
+    // POSIX는 ENOENT다. 사라진 스캔 루트를 다른 실패와 구분할 수 있어야 한다.
+    REQUIRE(*listing.native_error == static_cast<std::uint32_t>(ENOENT));
+#endif
 }
 
 TEST_CASE("Win32 enumeration fails when the root is a file", "[discovery][enumerator]")

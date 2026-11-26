@@ -1,5 +1,6 @@
 #include "application/app_commands.h"
 #include "application/logic_controller.h"
+#include "helpers/platform_test_support.h"
 #include "helpers/ui_test_support.h"
 #include "presentation/ui/element_kinds.h"
 #include "presentation/ui/generate_document_dialog_element.h"
@@ -59,7 +60,7 @@ namespace {
         // 만들 수 있는 상태로 채운다 (저장소 폴더와 이름).
         void fill()
         {
-            controller.handle(gitman::set_generate_scan_root_intent { u8"C:\\work\\scan" });
+            controller.handle(gitman::set_generate_scan_root_intent { gitman::test::native_path(u8"C:\\work\\scan") });
             controller.handle(name_insert(u8"team"));
         }
 
@@ -103,15 +104,15 @@ TEST_CASE("The generate dialog opens empty and refuses to confirm", "[logic][gen
 TEST_CASE("The scan folder and the name build the document path", "[logic][generate-ui]")
 {
     generate_fixture fixture {};
-    fixture.controller.handle(gitman::set_generate_scan_root_intent { u8"C:\\work\\scan" });
+    fixture.controller.handle(gitman::set_generate_scan_root_intent { gitman::test::native_path(u8"C:\\work\\scan") });
     // 폴더만으로는 부족하다 — 이름이 있어야 경로가 생긴다.
     REQUIRE(fixture.dialog().document_path.empty());
 
     fixture.controller.handle(name_insert(u8"team"));
     const gitman::generate_document_dialog_view dialog { fixture.dialog() };
-    REQUIRE(dialog.scan_root == u8"C:\\work\\scan");
+    REQUIRE(dialog.scan_root == gitman::test::native_path(u8"C:\\work\\scan"));
     // 확장자는 앱이 붙인다.
-    REQUIRE(dialog.document_path == u8"C:\\work\\scan\\team.version-list");
+    REQUIRE(dialog.document_path == gitman::test::native_path(u8"C:\\work\\scan\\team.version-list"));
     REQUIRE(dialog.can_confirm);
     REQUIRE(dialog.message.empty());
 }
@@ -129,17 +130,17 @@ TEST_CASE("The same folder toggle switches between the scan root and the chosen 
     REQUIRE(dialog.message.empty() == false);
 
     // 저장 위치를 고르면 그 폴더에 만들어진다.
-    fixture.controller.handle(gitman::set_generate_location_intent { u8"C:\\out" });
+    fixture.controller.handle(gitman::set_generate_location_intent { gitman::test::native_path(u8"C:\\out") });
     dialog = fixture.dialog();
     REQUIRE(dialog.same_folder == false);
-    REQUIRE(dialog.location == u8"C:\\out");
-    REQUIRE(dialog.document_path == u8"C:\\out\\team.version-list");
+    REQUIRE(dialog.location == gitman::test::native_path(u8"C:\\out"));
+    REQUIRE(dialog.document_path == gitman::test::native_path(u8"C:\\out\\team.version-list"));
 
     // 다시 켜면 저장소 폴더로 돌아간다.
     fixture.controller.handle(gitman::toggle_generate_same_folder_intent {});
     dialog = fixture.dialog();
     REQUIRE(dialog.same_folder);
-    REQUIRE(dialog.document_path == u8"C:\\work\\scan\\team.version-list");
+    REQUIRE(dialog.document_path == gitman::test::native_path(u8"C:\\work\\scan\\team.version-list"));
 }
 
 TEST_CASE("Editing the name rebuilds the path and rejects unusable characters", "[logic][generate-ui]")
@@ -147,7 +148,7 @@ TEST_CASE("Editing the name rebuilds the path and rejects unusable characters", 
     generate_fixture fixture {};
     fixture.fill();
     fixture.controller.handle(name_insert(u8"-2026"));
-    REQUIRE(fixture.dialog().document_path == u8"C:\\work\\scan\\team-2026.version-list");
+    REQUIRE(fixture.dialog().document_path == gitman::test::native_path(u8"C:\\work\\scan\\team-2026.version-list"));
 
     // 파일 이름으로 쓸 수 없는 글자가 들어가면 경로가 사라지고 사유가 보인다.
     fixture.controller.handle(name_insert(u8"?"));
@@ -167,8 +168,8 @@ TEST_CASE("Confirming submits the generation and marks the dialog executing", "[
     REQUIRE(fixture.submitter.requests.size() == 1u);
     const gitman::operation_request& request { fixture.submitter.requests.front() };
     REQUIRE(request.kind == gitman::operation_kind::generate_document);
-    REQUIRE(request.scan_root == u8"C:\\work\\scan");
-    REQUIRE(request.document_path == u8"C:\\work\\scan\\team.version-list");
+    REQUIRE(request.scan_root == gitman::test::native_path(u8"C:\\work\\scan"));
+    REQUIRE(request.document_path == gitman::test::native_path(u8"C:\\work\\scan\\team.version-list"));
 
     const gitman::generate_document_dialog_view dialog { fixture.dialog() };
     REQUIRE(dialog.executing);

@@ -2,6 +2,8 @@
 #include "domain/app_settings.h"
 #include "infrastructure/json_app_settings_store.h"
 
+#include "helpers/platform_test_support.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
@@ -15,11 +17,24 @@
 #include <vector>
 
 namespace {
-    constexpr std::u8string_view settings_path { u8"C:\\apps\\gitman\\gitman.app-settings.json" };
+    const std::u8string settings_path { gitman::test::native_path(u8"C:\\apps\\gitman\\gitman.app-settings.json") };
 
     bool u8_equal(const std::u8string_view left, const std::u8string_view right) noexcept
     {
         return left == right;
+    }
+
+    // JSON 문자열 안에 넣을 경로다. `\`만 이스케이프한다 (test 경로에는 다른 특수 글자가 없다).
+    std::u8string json_path_text(const std::u8string_view path)
+    {
+        std::u8string text {};
+        for (const char8_t value : path)
+        {
+            if (value == u8'\\')
+                text.push_back(u8'\\');
+            text.push_back(value);
+        }
+        return text;
     }
 
     // 앱 설정 파일 하나만 담는 대역이다. 읽기 실패와 저장 실패를 주입할 수 있다.
@@ -154,17 +169,22 @@ namespace {
 
 TEST_CASE("Recent document keys normalize separators, case and the trailing separator", "[app-settings][domain]")
 {
-    REQUIRE(u8_equal(gitman::recent_document_key(u8"D:/Workspaces/Team.version-list"), u8"d:\\workspaces\\team.version-list"));
-    REQUIRE(u8_equal(gitman::recent_document_key(u8"D:\\workspaces\\"), u8"d:\\workspaces"));
+    using gitman::test::native_path;
+    REQUIRE(u8_equal(gitman::recent_document_key(native_path(u8"D:/Workspaces/Team.version-list")), native_path(u8"d:\\workspaces\\team.version-list")));
+    REQUIRE(u8_equal(gitman::recent_document_key(native_path(u8"D:\\workspaces\\")), native_path(u8"d:\\workspaces")));
     // 뿌리는 마지막 구분자가 경로의 일부다.
-    REQUIRE(u8_equal(gitman::recent_document_key(u8"C:\\"), u8"c:\\"));
+    REQUIRE(u8_equal(gitman::recent_document_key(native_path(u8"C:\\")), native_path(u8"c:\\")));
+#if !defined(_WIN32)
+    // POSIX의 `\`는 구분자가 아니라 이름의 글자다. 대소문자만 접는다.
+    REQUIRE(u8_equal(gitman::recent_document_key(u8"/Work/A\\B.version-list"), u8"/work/a\\b.version-list"));
+#endif
 }
 
 TEST_CASE("Recent document display names drop the document extension", "[app-settings][domain]")
 {
-    REQUIRE(u8_equal(gitman::recent_document_display_name(u8"D:\\workspaces\\team.version-list"), u8"team"));
-    REQUIRE(u8_equal(gitman::recent_document_display_name(u8"D:/workspaces/TEAM.VERSION-LIST"), u8"TEAM"));
-    REQUIRE(u8_equal(gitman::recent_document_display_name(u8"D:\\workspaces\\notes.txt"), u8"notes.txt"));
+    REQUIRE(u8_equal(gitman::recent_document_display_name(gitman::test::native_path(u8"D:\\workspaces\\team.version-list")), u8"team"));
+    REQUIRE(u8_equal(gitman::recent_document_display_name(gitman::test::native_path(u8"D:/workspaces/TEAM.VERSION-LIST")), u8"TEAM"));
+    REQUIRE(u8_equal(gitman::recent_document_display_name(gitman::test::native_path(u8"D:\\workspaces\\notes.txt")), u8"notes.txt"));
 }
 
 TEST_CASE("Touching a recent document moves it to the front and keeps the capacity", "[app-settings][domain]")
@@ -172,7 +192,7 @@ TEST_CASE("Touching a recent document moves it to the front and keeps the capaci
     gitman::app_settings settings {};
     for (std::size_t index = 0; index < gitman::recent_document_capacity + 3; ++index)
     {
-        const std::u8string path { std::u8string { u8"D:\\ws\\doc" } + static_cast<char8_t>(u8'a' + index) + std::u8string { u8".version-list" } };
+        const std::u8string path { gitman::test::native_path(u8"D:\\ws\\doc") + static_cast<char8_t>(u8'a' + index) + std::u8string { u8".version-list" } };
         gitman::touch_recent_document(settings, path, u8"2026-08-21T00:00:00Z");
     }
 
@@ -180,14 +200,14 @@ TEST_CASE("Touching a recent document moves it to the front and keeps the capaci
     // 마지막에 올린 항목이 맨 앞이고 가장 오래된 항목은 버려졌다.
     REQUIRE(u8_equal(settings.recent_documents.front().display_name, u8"docm"));
 
-    gitman::touch_recent_document(settings, u8"d:/ws/DOCM.version-list", u8"2026-08-22T00:00:00Z");
+    gitman::touch_recent_document(settings, gitman::test::native_path(u8"d:/ws/DOCM.version-list"), u8"2026-08-22T00:00:00Z");
     REQUIRE(settings.recent_documents.size() == gitman::recent_document_capacity);
-    REQUIRE(u8_equal(settings.recent_documents.front().path, u8"d:/ws/DOCM.version-list"));
+    REQUIRE(u8_equal(settings.recent_documents.front().path, gitman::test::native_path(u8"d:/ws/DOCM.version-list")));
     REQUIRE(u8_equal(settings.recent_documents.front().opened_at, u8"2026-08-22T00:00:00Z"));
 
-    REQUIRE(gitman::remove_recent_document(settings, u8"D:\\ws\\docm.version-list"));
+    REQUIRE(gitman::remove_recent_document(settings, gitman::test::native_path(u8"D:\\ws\\docm.version-list")));
     REQUIRE(settings.recent_documents.size() == gitman::recent_document_capacity - 1);
-    REQUIRE(gitman::remove_recent_document(settings, u8"D:\\ws\\missing.version-list") == false);
+    REQUIRE(gitman::remove_recent_document(settings, gitman::test::native_path(u8"D:\\ws\\missing.version-list")) == false);
 }
 
 TEST_CASE("Pinned recent documents lead the list and survive the capacity", "[app-settings][domain][pin]")
@@ -195,22 +215,22 @@ TEST_CASE("Pinned recent documents lead the list and survive the capacity", "[ap
     gitman::app_settings settings {};
     for (std::size_t index = 0; index < gitman::recent_document_capacity; ++index)
     {
-        const std::u8string path { std::u8string { u8"D:\\ws\\doc" } + static_cast<char8_t>(u8'a' + index) + std::u8string { u8".version-list" } };
+        const std::u8string path { gitman::test::native_path(u8"D:\\ws\\doc") + static_cast<char8_t>(u8'a' + index) + std::u8string { u8".version-list" } };
         gitman::touch_recent_document(settings, path, u8"2026-08-21T00:00:00Z");
     }
 
     // 목록 한가운데 항목을 고정하면 맨 앞으로 올라간다.
-    REQUIRE(gitman::set_recent_document_pinned(settings, u8"D:\\ws\\docc.version-list", true));
+    REQUIRE(gitman::set_recent_document_pinned(settings, gitman::test::native_path(u8"D:\\ws\\docc.version-list"), true));
     REQUIRE(settings.recent_documents.front().pinned);
     REQUIRE(u8_equal(settings.recent_documents.front().display_name, u8"docc"));
     // 같은 값으로 다시 부르면 아무 일도 없다.
-    REQUIRE(gitman::set_recent_document_pinned(settings, u8"D:\\ws\\docc.version-list", true) == false);
-    REQUIRE(gitman::set_recent_document_pinned(settings, u8"D:\\ws\\missing.version-list", true) == false);
+    REQUIRE(gitman::set_recent_document_pinned(settings, gitman::test::native_path(u8"D:\\ws\\docc.version-list"), true) == false);
+    REQUIRE(gitman::set_recent_document_pinned(settings, gitman::test::native_path(u8"D:\\ws\\missing.version-list"), true) == false);
 
     // 상한은 비고정 항목만 센다. 고정한 것은 새 문서에 밀려나지 않는다.
     for (std::size_t index = 0; index < 5; ++index)
     {
-        const std::u8string path { std::u8string { u8"E:\\new\\doc" } + static_cast<char8_t>(u8'a' + index) + std::u8string { u8".version-list" } };
+        const std::u8string path { gitman::test::native_path(u8"E:\\new\\doc") + static_cast<char8_t>(u8'a' + index) + std::u8string { u8".version-list" } };
         gitman::touch_recent_document(settings, path, u8"2026-08-22T00:00:00Z");
     }
     REQUIRE(settings.recent_documents.size() == gitman::recent_document_capacity + 1);
@@ -221,13 +241,13 @@ TEST_CASE("Pinned recent documents lead the list and survive the capacity", "[ap
     REQUIRE(u8_equal(settings.recent_documents[1].display_name, u8"doce"));
 
     // 고정한 문서를 다시 열어도 고정은 풀리지 않는다.
-    gitman::touch_recent_document(settings, u8"D:\\ws\\docc.version-list", u8"2026-08-23T00:00:00Z");
+    gitman::touch_recent_document(settings, gitman::test::native_path(u8"D:\\ws\\docc.version-list"), u8"2026-08-23T00:00:00Z");
     REQUIRE(settings.recent_documents.front().pinned);
     REQUIRE(u8_equal(settings.recent_documents.front().display_name, u8"docc"));
 
     // 고정을 풀면 가장 최근에 연 문서로 쳐서 비고정 무리의 맨 앞에 선다
     // (2026-08-23 지시).
-    REQUIRE(gitman::set_recent_document_pinned(settings, u8"D:\\ws\\docc.version-list", false));
+    REQUIRE(gitman::set_recent_document_pinned(settings, gitman::test::native_path(u8"D:\\ws\\docc.version-list"), false));
     REQUIRE(settings.recent_documents.front().pinned == false);
     REQUIRE(u8_equal(settings.recent_documents.front().display_name, u8"docc"));
     // 고정이 사라져 상한이 다시 전체에 걸린다.
@@ -335,7 +355,7 @@ TEST_CASE("Global settings in the app settings file round trip with validation",
     // 앱 단위 전역 설정이다 (G3.1). 저장은 모든 키를 기록하고, 읽기는 문서 파서와
     // 같은 검증을 경고로만 적용한다.
     gitman::app_settings settings {};
-    settings.settings.git_executable = u8"C:\\tools\\git\\git.exe";
+    settings.settings.git_executable = gitman::test::native_executable(u8"C:\\tools\\git\\git.exe");
     settings.settings.show_relative_paths = true;
     settings.settings.write_log_files = false;
     settings.settings.query_timeout_seconds = { 900 };
@@ -449,7 +469,7 @@ TEST_CASE("A broken app settings file falls back to defaults with a warning", "[
 
     // 경로가 없는 항목은 버리고 나머지는 남긴다.
     const gitman::app_settings_load_result partial {
-        gitman::parse_app_settings_json(u8"{ \"recent_documents\": [ { \"display_name\": \"x\" }, { \"path\": \"D:\\\\ws\\\\a.version-list\" } ] }", settings_path),
+        gitman::parse_app_settings_json(std::u8string { u8"{ \"recent_documents\": [ { \"display_name\": \"x\" }, { \"path\": \"" } + json_path_text(gitman::test::native_path(u8"D:\\ws\\a.version-list")) + u8"\" } ] }", settings_path),
     };
 
     REQUIRE(partial.settings.recent_documents.size() == 1);
@@ -466,7 +486,7 @@ TEST_CASE("The app settings store reads a missing file as defaults and writes at
     REQUIRE(missing.settings.recent_documents.empty());
 
     gitman::app_settings settings {};
-    gitman::touch_recent_document(settings, u8"D:\\ws\\team.version-list", u8"2026-08-21T10:00:00Z");
+    gitman::touch_recent_document(settings, gitman::test::native_path(u8"D:\\ws\\team.version-list"), u8"2026-08-21T10:00:00Z");
     const gitman::app_settings_save_result saved { store.save(settings_path, settings, {}) };
     REQUIRE(saved.succeeded);
     REQUIRE(file_system.last_replace_existing() == false);

@@ -32,6 +32,7 @@ namespace {
     }
 }
 
+#if defined(_WIN32)
 TEST_CASE("A reader holding the document makes the atomic replace fail", "[function_buttons][s5]")
 {
     const gitman::testing::scoped_scan_directory directory {};
@@ -53,6 +54,27 @@ TEST_CASE("A reader holding the document makes the atomic replace fail", "[funct
     REQUIRE(file_system.atomic_commit(document_path, u8"new", true).succeeded());
     REQUIRE(read_text(document_path) == "new");
 }
+#else
+TEST_CASE("A reader holding the document does not block the atomic replace on POSIX", "[function_buttons][s5]")
+{
+    const gitman::testing::scoped_scan_directory directory {};
+    REQUIRE(directory.available());
+    const std::u8string document_path { directory.path_of(u8"held.version-list") };
+    write_text(document_path, "old");
+    gitman::win32::workspace_document_file_system file_system {};
+
+    {
+        // POSIX의 rename은 열린 파일과 상관없이 이름만 새 파일로 옮긴다. 열린 reader는 이전 내용을 끝까지 읽는다.
+        std::ifstream reader { std::filesystem::path { document_path }, std::ios::binary };
+        REQUIRE(reader.is_open());
+        REQUIRE(file_system.atomic_commit(document_path, u8"new", true).succeeded());
+        const std::string held_content { std::istreambuf_iterator<char> { reader }, std::istreambuf_iterator<char> {} };
+        REQUIRE(held_content == "old");
+    }
+
+    REQUIRE(read_text(document_path) == "new");
+}
+#endif
 
 TEST_CASE("Stamping the document never blocks the atomic replace", "[function_buttons][s5]")
 {

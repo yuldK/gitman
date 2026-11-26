@@ -1,6 +1,7 @@
 #include "application/vcs_tool_registry.h"
 #include "domain/project.h"
 #include "domain/vcs_tool.h"
+#include "helpers/platform_test_support.h"
 #include "helpers/vcs_test_doubles.h"
 #include "infrastructure/vcs_tool_discovery.h"
 
@@ -11,14 +12,20 @@
 #include <vector>
 
 namespace {
-    constexpr std::u8string_view git_path { u8"C:\\tools\\git\\cmd\\git.exe" };
-    constexpr std::u8string_view svn_path { u8"C:\\tools\\svn\\bin\\svn.exe" };
+    const std::u8string git_path { gitman::test::native_executable(u8"C:\\tools\\git\\cmd\\git.exe") };
+    const std::u8string svn_path { gitman::test::native_executable(u8"C:\\tools\\svn\\bin\\svn.exe") };
 
     gitman::vcs_tool_environment make_environment()
     {
         gitman::vcs_tool_environment environment {};
+#if defined(_WIN32)
         environment.path_environment = u8"C:\\tools\\git\\cmd;C:\\tools\\svn\\bin";
         environment.program_files_directories.push_back(u8"C:\\Program Files");
+#else
+        // POSIX의 `PATH`는 `:`로 가른다. 기본 설치 위치의 부모는 패키지 관리자의 자리다.
+        environment.path_environment = u8"/tools/git/cmd:/tools/svn/bin";
+        environment.program_files_directories.push_back(u8"/opt/homebrew");
+#endif
         return environment;
     }
 
@@ -46,6 +53,7 @@ namespace {
     }
 } // namespace
 
+#if defined(_WIN32)
 TEST_CASE("Search path splitting drops unusable and duplicate entries", "[infrastructure][vcs][discovery]")
 {
     const std::vector<std::u8string> directories {
@@ -64,7 +72,29 @@ TEST_CASE("Search path splitting drops unusable and duplicate entries", "[infras
     REQUIRE(gitman::split_search_path(u8";;;").empty());
     REQUIRE(gitman::split_search_path(u8"relative;..\\also-relative").empty());
 }
+#else
+TEST_CASE("Search path splitting drops unusable and duplicate entries", "[infrastructure][vcs][discovery]")
+{
+    const std::vector<std::u8string> directories {
+        gitman::split_search_path(u8"/usr/bin::relative/dir:/opt/homebrew/bin/:\"/quoted\": /spaced:/Applications/Some Tool/bin:/usr/bin"),
+    };
 
+    // POSIX는 `:`로 가르고 따옴표·공백을 벗기지 않는다. 둘 다 폴더 이름의 글자일 수 있어서, 벗기지 않은 값이 `/`로
+    // 시작하지 않으면 상대 경로로 보고 버린다. 끝 구분자는 지우고 같은 폴더는 한 번만 남긴다.
+    REQUIRE(directories.size() == 3);
+    REQUIRE(directories[0] == u8"/usr/bin");
+    REQUIRE(directories[1] == u8"/opt/homebrew/bin");
+    REQUIRE(directories[2] == u8"/Applications/Some Tool/bin");
+
+    REQUIRE(gitman::split_search_path(u8"").empty());
+    REQUIRE(gitman::split_search_path(u8":::").empty());
+    REQUIRE(gitman::split_search_path(u8"relative:../also-relative").empty());
+    // Windows의 `;`는 구분자가 아니라 이름의 글자다.
+    REQUIRE(gitman::split_search_path(u8"/a;/b") == std::vector<std::u8string> { u8"/a;/b" });
+}
+#endif
+
+#if defined(_WIN32)
 TEST_CASE("Executable directories are derived without touching the file system", "[infrastructure][vcs][discovery]")
 {
     REQUIRE(gitman::vcs_executable_directory(u8"C:\\Program Files\\Git\\cmd\\git.exe") == u8"C:\\Program Files\\Git\\cmd");
@@ -77,12 +107,27 @@ TEST_CASE("Executable directories are derived without touching the file system",
     REQUIRE(gitman::vcs_auxiliary_executable_name(gitman::repository_kind::git).empty());
     REQUIRE(gitman::vcs_auxiliary_executable_name(gitman::repository_kind::subversion) == u8"svnversion.exe");
 }
+#else
+TEST_CASE("Executable directories are derived without touching the file system", "[infrastructure][vcs][discovery]")
+{
+    REQUIRE(gitman::vcs_executable_directory(u8"/opt/homebrew/bin/git") == u8"/opt/homebrew/bin");
+    // 뿌리 바로 아래의 실행 파일은 뿌리가 폴더다.
+    REQUIRE(gitman::vcs_executable_directory(u8"/git") == u8"/");
+
+    // POSIX의 실행 파일 이름에는 확장자가 없다.
+    REQUIRE(gitman::vcs_tool_executable_name(gitman::repository_kind::git) == u8"git");
+    REQUIRE(gitman::vcs_tool_executable_name(gitman::repository_kind::subversion) == u8"svn");
+    REQUIRE(gitman::vcs_auxiliary_executable_name(gitman::repository_kind::git).empty());
+    REQUIRE(gitman::vcs_auxiliary_executable_name(gitman::repository_kind::subversion) == u8"svnversion");
+}
+#endif
 
 TEST_CASE("Candidate generation follows PATH then the known install locations", "[infrastructure][vcs][discovery]")
 {
     const gitman::vcs_tool_environment environment { make_environment() };
     const auto candidates { gitman::vcs_tool_candidates(gitman::repository_kind::git, u8"", environment) };
 
+#if defined(_WIN32)
     REQUIRE(candidates.size() == 4);
     REQUIRE(candidates[0].executable == u8"C:\\tools\\git\\cmd\\git.exe");
     REQUIRE(candidates[1].executable == u8"C:\\tools\\svn\\bin\\git.exe");
@@ -94,17 +139,30 @@ TEST_CASE("Candidate generation follows PATH then the known install locations", 
     const auto subversion { gitman::vcs_tool_candidates(gitman::repository_kind::subversion, u8"", environment) };
     REQUIRE(subversion.size() == 5);
     REQUIRE(subversion.back().executable == u8"C:\\Program Files\\Subversion\\bin\\svn.exe");
+#else
+    // `PATH`의 순서 다음에 기본 설치 위치의 `bin`을 본다.
+    REQUIRE(candidates.size() == 3);
+    REQUIRE(candidates[0].executable == u8"/tools/git/cmd/git");
+    REQUIRE(candidates[1].executable == u8"/tools/svn/bin/git");
+    REQUIRE(candidates[2].executable == u8"/opt/homebrew/bin/git");
+    for (const auto& candidate : candidates)
+        REQUIRE_FALSE(candidate.manually_configured);
+
+    const auto subversion { gitman::vcs_tool_candidates(gitman::repository_kind::subversion, u8"", environment) };
+    REQUIRE(subversion.size() == 3);
+    REQUIRE(subversion.back().executable == u8"/opt/homebrew/bin/svn");
+#endif
 }
 
 TEST_CASE("A configured executable suppresses automatic discovery entirely", "[infrastructure][vcs][discovery]")
 {
     const gitman::vcs_tool_environment environment { make_environment() };
-    const auto candidates { gitman::vcs_tool_candidates(gitman::repository_kind::git, u8"D:\\custom\\git.exe", environment) };
+    const auto candidates { gitman::vcs_tool_candidates(gitman::repository_kind::git, gitman::test::native_executable(u8"D:\\custom\\git.exe"), environment) };
 
     // 지정 경로가 있으면 다른 후보를 만들지 않는다. 자동 탐색으로 조용히 물러서면
     // 사용자가 지정한 값이 무시된 사실을 알 수 없다.
     REQUIRE(candidates.size() == 1);
-    REQUIRE(candidates[0].executable == u8"D:\\custom\\git.exe");
+    REQUIRE(candidates[0].executable == gitman::test::native_executable(u8"D:\\custom\\git.exe"));
     REQUIRE(candidates[0].manually_configured);
 }
 
@@ -113,7 +171,7 @@ TEST_CASE("Resolution reports an available tool with its version and auxiliary p
     gitman::testing::fake_vcs_file_probe probe {};
     probe.add_file(git_path);
     probe.add_file(svn_path);
-    probe.add_file(u8"C:\\tools\\svn\\bin\\svnversion.exe");
+    probe.add_file(gitman::test::native_executable(u8"C:\\tools\\svn\\bin\\svnversion.exe"));
 
     gitman::testing::fake_process_runner runner {};
     runner.push_response(version_response(u8"git version 2.52.0.windows.1\r\n"));
@@ -131,7 +189,7 @@ TEST_CASE("Resolution reports an available tool with its version and auxiliary p
     REQUIRE(tools.git.auxiliary_executable.empty());
 
     REQUIRE(tools.subversion.usable());
-    REQUIRE(tools.subversion.auxiliary_executable == u8"C:\\tools\\svn\\bin\\svnversion.exe");
+    REQUIRE(tools.subversion.auxiliary_executable == gitman::test::native_executable(u8"C:\\tools\\svn\\bin\\svnversion.exe"));
     REQUIRE(tools.any_available());
     REQUIRE_FALSE(tools.none_available());
 
@@ -139,7 +197,7 @@ TEST_CASE("Resolution reports an available tool with its version and auxiliary p
     REQUIRE(runner.request_count() == 2);
     REQUIRE(runner.request(0).arguments.back() == u8"--version");
     // 작업 디렉터리는 실행 파일이 있는 디렉터리여야 단계 3 검증을 통과한다.
-    REQUIRE(runner.request(0).working_directory == u8"C:\\tools\\git\\cmd");
+    REQUIRE(runner.request(0).working_directory == gitman::test::native_path(u8"C:\\tools\\git\\cmd"));
     REQUIRE(gitman::validate_process_request(runner.request(0)).empty());
     REQUIRE(gitman::validate_process_request(runner.request(1)).empty());
 }
@@ -226,16 +284,16 @@ TEST_CASE("A configured path that cannot be used never falls back to PATH", "[in
         gitman::testing::fake_process_runner runner {};
         runner.push_response(version_response(u8"git version 2.52.0"));
 
-        const gitman::vcs_tool_info tool { gitman::resolve_vcs_tool(gitman::repository_kind::git, u8"D:\\missing\\git.exe", make_environment(), runner, probe, {}) };
+        const gitman::vcs_tool_info tool { gitman::resolve_vcs_tool(gitman::repository_kind::git, gitman::test::native_executable(u8"D:\\missing\\git.exe"), make_environment(), runner, probe, {}) };
         REQUIRE(tool.availability == gitman::vcs_tool_availability::path_invalid);
-        REQUIRE(tool.executable == u8"D:\\missing\\git.exe");
+        REQUIRE(tool.executable == gitman::test::native_executable(u8"D:\\missing\\git.exe"));
         REQUIRE(runner.request_count() == 0);
     }
 
     SECTION("configured path exists but fails to run")
     {
         gitman::testing::fake_vcs_file_probe configured_probe {};
-        configured_probe.add_file(u8"D:\\custom\\git.exe");
+        configured_probe.add_file(gitman::test::native_executable(u8"D:\\custom\\git.exe"));
         configured_probe.add_file(git_path);
 
         gitman::testing::fake_process_runner runner {};
@@ -243,30 +301,30 @@ TEST_CASE("A configured path that cannot be used never falls back to PATH", "[in
         failure.completion = gitman::process_completion::start_failed;
         runner.push_response(failure);
 
-        const gitman::vcs_tool_info tool { gitman::resolve_vcs_tool(gitman::repository_kind::git, u8"D:\\custom\\git.exe", make_environment(), runner, configured_probe, {}) };
+        const gitman::vcs_tool_info tool { gitman::resolve_vcs_tool(gitman::repository_kind::git, gitman::test::native_executable(u8"D:\\custom\\git.exe"), make_environment(), runner, configured_probe, {}) };
         // 자동 탐색이었다면 `version_unreadable`이지만 지정 경로는 `path_invalid`다.
         REQUIRE(tool.availability == gitman::vcs_tool_availability::path_invalid);
         REQUIRE(runner.request_count() == 1);
-        REQUIRE(runner.request(0).executable == u8"D:\\custom\\git.exe");
+        REQUIRE(runner.request(0).executable == gitman::test::native_executable(u8"D:\\custom\\git.exe"));
     }
 }
 
 TEST_CASE("A valid configured path is used and marked as manual", "[infrastructure][vcs][discovery]")
 {
     gitman::testing::fake_vcs_file_probe probe {};
-    probe.add_file(u8"D:\\custom\\git.exe");
+    probe.add_file(gitman::test::native_executable(u8"D:\\custom\\git.exe"));
 
     gitman::testing::fake_process_runner runner {};
     runner.push_response(version_response(u8"git version 2.52.0"));
 
     gitman::workspace_settings settings {};
-    settings.git_executable = u8"D:\\custom\\git.exe";
+    settings.git_executable = gitman::test::native_executable(u8"D:\\custom\\git.exe");
 
     const gitman::vcs_tool_set tools { gitman::resolve_vcs_tools(settings, make_environment(), runner, probe, {}) };
     REQUIRE(tools.git.usable());
     REQUIRE(tools.git.manually_configured);
-    REQUIRE(tools.git.executable == u8"D:\\custom\\git.exe");
-    REQUIRE(runner.requests_for_executable_suffix(u8"custom\\git.exe") == 1);
+    REQUIRE(tools.git.executable == gitman::test::native_executable(u8"D:\\custom\\git.exe"));
+    REQUIRE(runner.requests_for_executable_suffix(gitman::test::native_executable(u8"custom\\git.exe")) == 1);
 }
 
 TEST_CASE("An environment without any VCS stays usable and reports warnings only", "[infrastructure][vcs][discovery][registry]")

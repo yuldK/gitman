@@ -15,7 +15,7 @@ $checked_extensions = @('.cmake', '.cpp', '.h', '.json', '.md', '.mm', '.ps1', '
 $special_names = @('.clang-format', '.clang-tidy', '.editorconfig', '.gitattributes', '.gitignore', 'CMakeLists.txt')
 $errors = [System.Collections.Generic.List[string]]::new()
 
-# nlohmann/json을 값 하나로 중괄호 초기화하는 자리를 찾는다 (luil의 같은 검사, ADR-008).
+# nlohmann/json을 값 하나로 중괄호 초기화하는 자리를 찾는다 (luil의 같은 검사, ADR-009).
 # `json x { y }`·`auto x { j }`는 MSVC에서 복사지만 clang에서는 initializer_list 생성자가 이겨 원소 하나짜리 배열 `[y]`가 된다.
 # 형이 글자로 보이는 자리만 잡는다 — `json o { { "k", v } }`(객체)와 `json x {}`는 걸리지 않는다. `//` 뒤의 글은 보지 않는다.
 $json_brace_patterns = @(

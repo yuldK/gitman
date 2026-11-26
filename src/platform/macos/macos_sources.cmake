@@ -1,6 +1,6 @@
 # macOS의 OS 어댑터 구현이다. src/CMakeLists.txt가 gitman_lib의 파일 목록을 짓는 중에 include한다.
 # include라 경로의 기준(CMAKE_CURRENT_SOURCE_DIR)은 src/다. 각 파일은 `platform/win32`의 같은 이름 헤더를 같은 함수로
-# 구현한다 (ADR-008). AppKit을 부르는 파일만 Objective-C++(.mm)다.
+# 구현한다 (ADR-009). AppKit을 부르는 파일만 Objective-C++(.mm)다.
 
 # luil delegate의 macOS 구현이다 (NSOpenPanel, Finder·VS Code 열기, Finder의 문서 열기).
 gitman_add_source_filter(gitman_lib_files "platform/host"

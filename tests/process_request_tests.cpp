@@ -155,10 +155,17 @@ TEST_CASE("Environment overrides reject malformed and duplicate names", "[applic
     REQUIRE(gitman::validate_process_request(request).size() == 1);
 
     // Windows 환경 변수 이름은 대소문자를 구분하지 않으므로 중복은 적용 순서에 의존한다.
+    // POSIX는 대소문자를 가리므로 두 이름은 다른 변수이고, 글자가 같을 때만 중복이다.
     request.environment_overrides.clear();
     request.environment_overrides.push_back({ u8"Git_Terminal_Prompt", u8"0" });
     request.environment_overrides.push_back({ u8"GIT_TERMINAL_PROMPT", u8"1" });
+#if defined(_WIN32)
     const auto duplicate { gitman::validate_process_request(request) };
+#else
+    REQUIRE(gitman::validate_process_request(request).empty());
+    request.environment_overrides.push_back({ u8"GIT_TERMINAL_PROMPT", u8"2" });
+    const auto duplicate { gitman::validate_process_request(request) };
+#endif
     REQUIRE(duplicate.size() == 1);
     REQUIRE(all_invalid_request_errors(duplicate));
 

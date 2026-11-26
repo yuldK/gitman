@@ -653,7 +653,7 @@ namespace gitman {
             return function_program_rejection::extension_not_allowed;
 #endif
         // POSIX에는 실행을 가로채 인자를 다시 해석하는 확장자 규칙이 없다. `#!` 스크립트도 execve가 해석기에
-        // argv를 그대로 넘긴다 (ADR-008).
+        // argv를 그대로 넘긴다 (ADR-009).
         return std::nullopt;
     }
 

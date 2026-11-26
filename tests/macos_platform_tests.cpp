@@ -1,5 +1,5 @@
 // macOS 어댑터의 계약 test다. Windows 판의 같은 계약은 project_path_tests·win32_text_transcoder_tests·file_association_tests·
-// cmd_target_inspector_tests가 본다 (ADR-008). 여기서는 POSIX 규칙이 그 계약을 어떻게 채우는지만 본다.
+// cmd_target_inspector_tests가 본다 (ADR-009). 여기서는 POSIX 규칙이 그 계약을 어떻게 채우는지만 본다.
 #include "application/process_cancellation.h"
 #include "domain/app_settings.h"
 #include "domain/function_button.h"
@@ -128,7 +128,7 @@ TEST_CASE("macOS command line document paths become absolute from the current fo
     REQUIRE(gitman::win32::absolute_workspace_document_path(u8"/a/b/../c.version-list") == u8"/a/c.version-list");
 }
 
-TEST_CASE("macOS directory listing marks symbolic links instead of following them", "[macos][discovery]")
+TEST_CASE("macOS directory listing marks symbolic links like junctions", "[macos][discovery]")
 {
     const temporary_directory_fixture directory {};
     REQUIRE(std::filesystem::create_directory(directory.root() / u8"real"));
@@ -146,7 +146,8 @@ TEST_CASE("macOS directory listing marks symbolic links instead of following the
     REQUIRE_FALSE(listing.entries[0].is_directory);
     REQUIRE(listing.entries[1].name == u8"link");
     REQUIRE(listing.entries[1].is_reparse_point);
-    REQUIRE_FALSE(listing.entries[1].is_directory);
+    // 폴더를 가리키는 링크는 Windows의 junction처럼 폴더이기도 하다. 탐색이 reparse point로 판정해 까닭을 남긴다.
+    REQUIRE(listing.entries[1].is_directory);
     REQUIRE(listing.entries[2].name == u8"real");
     REQUIRE(listing.entries[2].is_directory);
 

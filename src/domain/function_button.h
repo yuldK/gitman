@@ -318,7 +318,7 @@ namespace gitman {
 
     // 치환이 끝난 `program`을 본다. 절대 경로 → 끝 글자 → 확장자 순서이고 처음 걸린
     // 까닭 하나를 돌려준다. 통과하면 값이 없다. filesystem은 보지 않는다. 끝 글자와 확장자는 Windows에서만 본다
-    // (POSIX는 절대 경로만 본다, ADR-008).
+    // (POSIX는 절대 경로만 본다, ADR-009).
     [[nodiscard]] std::optional<function_program_rejection> check_function_program(std::u8string_view program) noexcept;
     // 진단과 로그에 쓰는 문구다. `program`으로 시작하고 확장자 거부에는 인터프리터 예를 담는다.
     [[nodiscard]] std::u8string function_program_rejection_message(function_program_rejection rejection);

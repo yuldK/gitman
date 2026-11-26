@@ -12,6 +12,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -84,17 +85,16 @@ TEST_CASE("A real mixed layout is classified without any VCS executable", "[disc
 #if defined(_WIN32)
     if (create_junction(scan, u8"linked-junction", directory.path_of(u8"scan\\target")) == false)
         SKIP("junction을 만들 수 없어 통합 test를 건너뜁니다");
+#else
+    // POSIX에는 junction이 없다. 폴더를 가리키는 심볼릭 링크가 같은 자리(reparse point)로 판정된다.
+    std::filesystem::create_directory_symlink(
+        std::filesystem::path { directory.path_of(gitman::test::native_path(u8"scan\\target")) }, std::filesystem::path { scan } / u8"linked-junction");
 #endif
 
     const gitman::discovery_result result { discover(scan) };
     REQUIRE(result.completed);
     REQUIRE_FALSE(result.root_is_repository);
-#if defined(_WIN32)
     REQUIRE(result.candidates.size() == 5u);
-#else
-    // POSIX에는 junction이 없어 링크 없는 나머지 배치만 본다.
-    REQUIRE(result.candidates.size() == 4u);
-#endif
 
     const gitman::discovery_candidate* const svn_copy { find_candidate(result, u8"svn-copy") };
     REQUIRE(svn_copy != nullptr);
@@ -109,12 +109,10 @@ TEST_CASE("A real mixed layout is classified without any VCS executable", "[disc
     REQUIRE(korean->selectable());
     REQUIRE(korean->absolute_path.find(u8"한글 저장소 📁") != std::u8string::npos);
 
-#if defined(_WIN32)
     const gitman::discovery_candidate* const junction { find_candidate(result, u8"linked-junction") };
     REQUIRE(junction != nullptr);
     REQUIRE(junction->exclusion == gitman::discovery_exclusion::reparse_point);
     REQUIRE(junction->kind == gitman::repository_kind::unknown);
-#endif
 
     REQUIRE(find_candidate(result, u8"plain")->exclusion == gitman::discovery_exclusion::not_a_repository);
     REQUIRE(find_candidate(result, u8"target")->exclusion == gitman::discovery_exclusion::not_a_repository);

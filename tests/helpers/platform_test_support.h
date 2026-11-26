@@ -1,7 +1,7 @@
 #pragma once
 
 // test가 OS를 묻는 몇 자리를 한곳에 모은다. 계약 test는 두 OS에서 같은 단정을 돌리고, OS마다 다른 값(도우미 실행 파일 이름,
-// 시스템 폴더, 환경 변수 쓰기, 열린 handle 수, "파일 없음" 오류 번호)만 여기서 받는다 (ADR-008).
+// 시스템 폴더, 환경 변수 쓰기, 열린 handle 수, "파일 없음" 오류 번호)만 여기서 받는다 (ADR-009).
 #if defined(_WIN32)
 #include <windows.h>
 #else

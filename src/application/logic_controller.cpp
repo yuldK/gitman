@@ -5514,7 +5514,7 @@ namespace gitman {
             return {};
 
         std::vector<context_menu_item_view> items {};
-        // 파일 관리자의 이름은 OS의 것이다 (macOS는 Finder, ADR-008).
+        // 파일 관리자의 이름은 OS의 것이다 (macOS는 Finder, ADR-009).
 #if defined(_WIN32)
         constexpr std::u8string_view open_folder_label { u8"경로를 탐색기로 열기" };
 #else

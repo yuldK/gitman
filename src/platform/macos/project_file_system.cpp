@@ -97,7 +97,7 @@ namespace gitman::win32 {
                 if (absolute_source.back() != u8'/')
                     absolute_source.push_back(u8'/');
                 // Windows에서 지은 문서의 상대 경로는 `\`로 잇는다 (`..\\repo`). 문서를 두 OS가 함께 쓰도록 상대 경로의 `\`만
-                // 구분자로 읽는다. 이름에 `\`가 든 폴더는 상대 경로로 가리킬 수 없고 절대 경로로 적어야 한다 (ADR-008).
+                // 구분자로 읽는다. 이름에 `\`가 든 폴더는 상대 경로로 가리킬 수 없고 절대 경로로 적어야 한다 (ADR-009).
                 for (const char8_t value : original_path)
                     absolute_source.push_back(value == u8'\\' ? u8'/' : value);
             }

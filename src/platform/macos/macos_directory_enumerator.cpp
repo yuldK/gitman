@@ -12,7 +12,8 @@
 #include <utility>
 
 // `platform/win32/win32_directory_enumerator.h`의 macOS 구현이다. 심볼릭 링크를 Win32의 reparse point 자리에 둔다 — 탐색
-// 정책은 판정 없이 뺀다. 링크를 따라가지 않으므로 링크가 폴더를 가리켜도 `is_directory`는 거짓이다.
+// 정책은 판정 없이 빼고 그 까닭을 목록에 남긴다. 폴더를 가리키는 링크는 Windows의 junction처럼 `is_directory`도 참이다
+// (대상을 들여다보지 않고 종류만 본다). 그렇지 않으면 탐색이 폴더가 아닌 항목으로 보고 아무 표시 없이 건너뛴다.
 namespace gitman::win32 {
     namespace {
         class directory_handle
@@ -101,9 +102,16 @@ namespace gitman::win32 {
                     if (::lstat(child.c_str(), &info) == 0)
                         type = S_ISLNK(info.st_mode) ? DT_LNK : (S_ISDIR(info.st_mode) ? DT_DIR : DT_REG);
                 }
+                bool link_to_directory { false };
+                if (type == DT_LNK)
+                {
+                    const std::string child { directory + (directory.ends_with('/') ? "" : "/") + std::string { raw } };
+                    struct stat target {};
+                    link_to_directory = ::stat(child.c_str(), &target) == 0 && S_ISDIR(target.st_mode);
+                }
                 entry.name = std::move(name);
                 entry.is_reparse_point = type == DT_LNK;
-                entry.is_directory = type == DT_DIR;
+                entry.is_directory = type == DT_DIR || link_to_directory;
                 listing.entries.push_back(std::move(entry));
             }
             listing.succeeded = true;

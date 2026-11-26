@@ -11,7 +11,7 @@ namespace gitman {
             return value;
         }
 
-        bool equal_ignoring_ascii_case(const std::u8string_view left, const std::u8string_view right) noexcept
+        [[maybe_unused]] bool equal_ignoring_ascii_case(const std::u8string_view left, const std::u8string_view right) noexcept
         {
             if (left.size() != right.size())
                 return false;
@@ -129,9 +129,14 @@ namespace gitman {
                 }
 
                 // Windows 환경 변수 이름은 대소문자를 구분하지 않으므로 중복 override는
-                // 적용 순서에 따라 결과가 달라진다. 모호함을 남기지 않고 오류로 본다.
+                // 적용 순서에 따라 결과가 달라진다. 모호함을 남기지 않고 오류로 본다. POSIX는
+                // 이름의 대소문자를 가리므로 글자가 같을 때만 중복이다.
                 for (std::size_t earlier = 0; earlier < index; ++earlier)
+#if defined(_WIN32)
                     if (equal_ignoring_ascii_case(environment_overrides[earlier].name, entry.name))
+#else
+                    if (environment_overrides[earlier].name == entry.name)
+#endif
                     {
                         diagnostics.push_back(make_invalid_request(position + u8"의 이름이 앞선 항목과 중복됩니다: " + entry.name));
                         break;

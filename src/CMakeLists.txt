@@ -294,7 +294,7 @@ gitman_add_source_filter(gitman_lib_files "presentation/ui/menu"
 # platform: OS 어댑터와 luil 앱 조립이다. 창·렌더러·입력은 luil 안에 있다. 실행 파일만 이 계층을 쓴다.
 #  - `platform/win32`의 헤더는 OS를 모르는 계약이다. macOS 구현은 `platform/macos`에서 **같은 헤더의 같은 함수**를
 #    정의하고, OS마다 한쪽만 컴파일한다. 이름 공간도 `gitman::win32` 그대로다 — luil이 macOS에서도 `luil::win32` 이름
-#    공간과 헤더를 쓰는 것과 같은 규칙이다 (ADR-008).
+#    공간과 헤더를 쓰는 것과 같은 규칙이다 (ADR-009).
 #  - driver·relay처럼 OS를 모르는 조립은 두 OS가 같은 파일을 쓴다.
 # luil driver·delegate와 worker 결과 relay다.
 gitman_add_source_filter(gitman_lib_files "platform/host"

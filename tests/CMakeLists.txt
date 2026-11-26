@@ -167,7 +167,7 @@ gitman_add_source_filter(gitman_test_files "platform/host"
     operation_result_relay_tests.cpp)
 
 # OS 규칙 자체를 보는 test다. Windows 판은 드라이브·UNC 경로, code page, cmd.exe 명령줄과 배치 파일 조회, 레지스트리
-# 파일 연결을 본다. macOS 판은 같은 계약의 POSIX 구현(경로 해석, Launch Services, 변환 없음)을 본다 (ADR-008).
+# 파일 연결을 본다. macOS 판은 같은 계약의 POSIX 구현(경로 해석, Launch Services, 변환 없음)을 본다 (ADR-009).
 if(GITMAN_PLATFORM STREQUAL "windows")
     gitman_add_source_filter(gitman_test_files "application/documents"
         project_path_tests.cpp)

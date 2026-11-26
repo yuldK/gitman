@@ -55,16 +55,19 @@ namespace {
 
     // `svn info --xml` 성공 출력이다. 공식 스키마의 요소 이름을 근거로 작성했다.
     // 작업 복사본 뿌리는 이 OS의 경로 꼴이다.
+    // 작업 사본 경로를 이 OS의 꼴로 끼워 넣은 `info --xml` 출력이다.
     const std::u8string info_xml_output {
-        std::u8string { u8"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        u8"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
         u8"<info><entry kind=\"dir\" path=\".\" revision=\"4168\">\n"
         u8"<url>https://svn.example.com/repo/trunk</url>\n"
         u8"<relative-url>^/trunk</relative-url>\n"
         u8"<repository><root>https://svn.example.com/repo</root>\n"
         u8"<uuid>8f3a1c2e-0000-0000-0000-000000000000</uuid></repository>\n"
-        u8"<wc-info><wcroot-abspath>" } + working_copy_path + std::u8string { u8"</wcroot-abspath></wc-info>\n"
-        u8"<commit revision=\"4168\"></commit>\n"
-        u8"</entry></info>\n" },
+        u8"<wc-info><wcroot-abspath>"
+        + working_copy_path
+        + u8"</wcroot-abspath></wc-info>\n"
+          u8"<commit revision=\"4168\"></commit>\n"
+          u8"</entry></info>\n",
     };
 
     // 로컬 조회 성공 경로의 응답이다. `info --xml` 하나, `status`, 선택적 `svnversion`

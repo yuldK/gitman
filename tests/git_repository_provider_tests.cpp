@@ -1,6 +1,7 @@
 #include "domain/project.h"
 #include "domain/repository_snapshot.h"
 #include "domain/vcs_tool.h"
+#include "helpers/platform_test_support.h"
 #include "helpers/vcs_test_doubles.h"
 #include "infrastructure/git_repository_provider.h"
 
@@ -14,8 +15,8 @@
 #include <vector>
 
 namespace {
-    constexpr std::u8string_view repository_path { u8"C:\\작업 공간\\repo" };
-    constexpr std::u8string_view git_directory { u8"C:/작업 공간/repo/.git" };
+    const std::u8string repository_path { gitman::test::native_path(u8"C:\\작업 공간\\repo") };
+    const std::u8string git_directory { gitman::test::native_path(u8"C:/작업 공간/repo/.git") };
     // 공통 인자 뒤에서 명령 이름이 시작하는 자리다.
     constexpr std::size_t command_name_index { 7 };
 
@@ -24,7 +25,7 @@ namespace {
         gitman::vcs_tool_info tool {};
         tool.kind = gitman::repository_kind::git;
         tool.availability = gitman::vcs_tool_availability::available;
-        tool.executable = u8"C:\\Program Files\\Git\\cmd\\git.exe";
+        tool.executable = gitman::test::native_executable(u8"C:\\Program Files\\Git\\cmd\\git.exe");
         tool.reported_version = u8"git version 2.52.0.windows.1";
         tool.version = { 2, 52, 0 };
         return tool;
@@ -61,7 +62,7 @@ namespace {
 
     std::u8string layout_output()
     {
-        return join_lines({ git_directory, u8"false", u8"true", u8"C:/작업 공간/repo" });
+        return join_lines({ git_directory, u8"false", u8"true", gitman::test::native_path(u8"C:/작업 공간/repo") });
     }
 
     std::u8string clean_status_output()
@@ -144,7 +145,7 @@ TEST_CASE("Local queries build only the two local commands", "[infrastructure][g
     REQUIRE(runner.request(1).arguments.at(command_name_index) == u8"status");
     REQUIRE(runner.request(0).working_directory == repository_path);
     REQUIRE(runner.request(1).working_directory == repository_path);
-    REQUIRE(runner.requests_for_executable_suffix(u8"git.exe") == 2);
+    REQUIRE(runner.requests_for_executable_suffix(gitman::test::native_executable(u8"git.exe")) == 2);
     // 로컬 조회는 네트워크를 쓰는 명령을 만들지 않는다.
     for (const gitman::process_request& request : runner.requests())
         for (const std::u8string& argument : request.arguments)
@@ -163,7 +164,7 @@ TEST_CASE("Clean repositories become a ready snapshot", "[infrastructure][git][p
     const gitman::repository_query_result result { provider.query_local(make_project(), {}) };
 
     REQUIRE(result.snapshot.project.value == u8"repo-1");
-    REQUIRE(result.snapshot.repository_root == u8"C:/작업 공간/repo");
+    REQUIRE(result.snapshot.repository_root == gitman::test::native_path(u8"C:/작업 공간/repo"));
     REQUIRE(result.snapshot.current_reference == u8"main");
     REQUIRE(result.snapshot.local_revision == u8"0123456789abcdef0123456789abcdef01234567");
     REQUIRE(result.snapshot.working_tree.state == gitman::working_tree_state::clean);
@@ -249,8 +250,8 @@ TEST_CASE("Working tree markers are added to the snapshot", "[infrastructure][gi
     runner.push_response({ gitman::process_completion::exited, 0, status, {} });
     gitman::testing::fake_vcs_file_probe probe {};
     register_working_directory(probe);
-    probe.add_file(u8"C:/작업 공간/repo/.git/MERGE_HEAD");
-    probe.add_file(u8"C:/작업 공간/repo/.git/index.lock");
+    probe.add_file(gitman::test::native_path(u8"C:/작업 공간/repo/.git/MERGE_HEAD"));
+    probe.add_file(gitman::test::native_path(u8"C:/작업 공간/repo/.git/index.lock"));
     gitman::git_repository_provider provider { available_tool(), runner, probe };
 
     const gitman::repository_query_result result { provider.query_local(make_project(), {}) };
@@ -270,7 +271,7 @@ TEST_CASE("Index locks are reported apart from interrupted operations", "[infras
     runner.push_response({ gitman::process_completion::exited, 0, clean_status_output(), {} });
     gitman::testing::fake_vcs_file_probe probe {};
     register_working_directory(probe);
-    probe.add_file(u8"C:/작업 공간/repo/.git/index.lock");
+    probe.add_file(gitman::test::native_path(u8"C:/작업 공간/repo/.git/index.lock"));
     gitman::git_repository_provider provider { available_tool(), runner, probe };
 
     const gitman::repository_query_result result { provider.query_local(make_project(), {}) };
@@ -320,14 +321,14 @@ TEST_CASE("Bare repositories and git directories are unsupported layouts", "[inf
     SECTION("bare 저장소")
     {
         gitman::testing::fake_process_runner runner {};
-        runner.push_response({ gitman::process_completion::exited, 128, join_lines({ u8"C:/bare", u8"true", u8"false" }), u8"fatal: this operation must be run in a work tree\n" });
+        runner.push_response({ gitman::process_completion::exited, 128, join_lines({ gitman::test::native_path(u8"C:/bare"), u8"true", u8"false" }), u8"fatal: this operation must be run in a work tree\n" });
         gitman::testing::fake_vcs_file_probe probe {};
-        probe.add_directory(u8"C:\\bare");
+        probe.add_directory(gitman::test::native_path(u8"C:\\bare"));
         gitman::git_repository_provider provider { available_tool(), runner, probe };
 
-        const gitman::repository_query_result result { provider.query_local(make_project(u8"C:\\bare"), {}) };
+        const gitman::repository_query_result result { provider.query_local(make_project(gitman::test::native_path(u8"C:\\bare")), {}) };
         REQUIRE(result.snapshot.availability == gitman::repository_availability::unsupported_layout);
-        REQUIRE(result.snapshot.repository_root == u8"C:/bare");
+        REQUIRE(result.snapshot.repository_root == gitman::test::native_path(u8"C:/bare"));
         // 지원하지 않는 배치는 오류가 아니라 카드에 표시할 사유다.
         REQUIRE_FALSE(result.has_errors());
         REQUIRE(runner.request_count() == 1);
@@ -338,10 +339,10 @@ TEST_CASE("Bare repositories and git directories are unsupported layouts", "[inf
         gitman::testing::fake_process_runner runner {};
         runner.push_response({ gitman::process_completion::exited, 128, join_lines({ git_directory, u8"false", u8"false" }), {} });
         gitman::testing::fake_vcs_file_probe probe {};
-        probe.add_directory(u8"C:\\작업 공간\\repo\\.git");
+        probe.add_directory(gitman::test::native_path(u8"C:\\작업 공간\\repo\\.git"));
         gitman::git_repository_provider provider { available_tool(), runner, probe };
 
-        const gitman::repository_query_result result { provider.query_local(make_project(u8"C:\\작업 공간\\repo\\.git"), {}) };
+        const gitman::repository_query_result result { provider.query_local(make_project(gitman::test::native_path(u8"C:\\작업 공간\\repo\\.git")), {}) };
         REQUIRE(result.snapshot.availability == gitman::repository_availability::unsupported_layout);
         REQUIRE(runner.request_count() == 1);
     }
@@ -406,7 +407,7 @@ TEST_CASE("Status failures keep the known repository root", "[infrastructure][gi
 
     // 저장소인 것은 확인했지만 상태를 읽지 못했다. 상태를 단정하지 않는다.
     REQUIRE(result.snapshot.availability == gitman::repository_availability::unknown);
-    REQUIRE(result.snapshot.repository_root == u8"C:/작업 공간/repo");
+    REQUIRE(result.snapshot.repository_root == gitman::test::native_path(u8"C:/작업 공간/repo"));
     REQUIRE(result.snapshot.working_tree.state == gitman::working_tree_state::unknown);
     REQUIRE(result.has_errors());
     REQUIRE(runner.request_count() == 2);
@@ -486,10 +487,10 @@ TEST_CASE("In progress markers are detected from the git directory", "[infrastru
     SECTION("merge, cherry-pick, revert와 bisect 표식")
     {
         gitman::testing::fake_vcs_file_probe probe {};
-        probe.add_file(u8"C:/작업 공간/repo/.git/MERGE_HEAD");
-        probe.add_file(u8"C:/작업 공간/repo/.git/CHERRY_PICK_HEAD");
-        probe.add_file(u8"C:/작업 공간/repo/.git/REVERT_HEAD");
-        probe.add_file(u8"C:/작업 공간/repo/.git/BISECT_LOG");
+        probe.add_file(gitman::test::native_path(u8"C:/작업 공간/repo/.git/MERGE_HEAD"));
+        probe.add_file(gitman::test::native_path(u8"C:/작업 공간/repo/.git/CHERRY_PICK_HEAD"));
+        probe.add_file(gitman::test::native_path(u8"C:/작업 공간/repo/.git/REVERT_HEAD"));
+        probe.add_file(gitman::test::native_path(u8"C:/작업 공간/repo/.git/BISECT_LOG"));
 
         const gitman::git_in_progress_markers markers { gitman::detect_git_in_progress_markers(probe, git_directory) };
         REQUIRE(markers.merge);
@@ -503,27 +504,27 @@ TEST_CASE("In progress markers are detected from the git directory", "[infrastru
     SECTION("rebase는 디렉터리 표식이다")
     {
         gitman::testing::fake_vcs_file_probe merge_backend {};
-        merge_backend.add_directory(u8"C:/작업 공간/repo/.git/rebase-merge");
+        merge_backend.add_directory(gitman::test::native_path(u8"C:/작업 공간/repo/.git/rebase-merge"));
         REQUIRE(gitman::detect_git_in_progress_markers(merge_backend, git_directory).rebase);
 
         gitman::testing::fake_vcs_file_probe apply_backend {};
-        apply_backend.add_directory(u8"C:/작업 공간/repo/.git/rebase-apply");
+        apply_backend.add_directory(gitman::test::native_path(u8"C:/작업 공간/repo/.git/rebase-apply"));
         REQUIRE(gitman::detect_git_in_progress_markers(apply_backend, git_directory).rebase);
 
         // 같은 이름의 파일은 rebase 표식이 아니다.
         gitman::testing::fake_vcs_file_probe as_file {};
-        as_file.add_file(u8"C:/작업 공간/repo/.git/rebase-merge");
+        as_file.add_file(gitman::test::native_path(u8"C:/작업 공간/repo/.git/rebase-merge"));
         REQUIRE_FALSE(gitman::detect_git_in_progress_markers(as_file, git_directory).rebase);
     }
 
     SECTION("linked worktree의 표식은 worktree 전용 디렉터리에 있다")
     {
         gitman::testing::fake_vcs_file_probe probe {};
-        probe.add_file(u8"C:/repo/.git/worktrees/feature/MERGE_HEAD");
+        probe.add_file(gitman::test::native_path(u8"C:/repo/.git/worktrees/feature/MERGE_HEAD"));
 
-        REQUIRE(gitman::detect_git_in_progress_markers(probe, u8"C:/repo/.git/worktrees/feature").merge);
+        REQUIRE(gitman::detect_git_in_progress_markers(probe, gitman::test::native_path(u8"C:/repo/.git/worktrees/feature")).merge);
         // 주 저장소의 git dir에는 표식이 없다.
-        REQUIRE_FALSE(gitman::detect_git_in_progress_markers(probe, u8"C:/repo/.git").merge);
+        REQUIRE_FALSE(gitman::detect_git_in_progress_markers(probe, gitman::test::native_path(u8"C:/repo/.git")).merge);
     }
 
     SECTION("git dir을 모르면 조회하지 않는다")

@@ -1,6 +1,7 @@
 #include "domain/project.h"
 #include "domain/repository_snapshot.h"
 #include "domain/vcs_tool.h"
+#include "helpers/platform_test_support.h"
 #include "helpers/vcs_test_doubles.h"
 #include "infrastructure/svn_repository_provider.h"
 
@@ -13,9 +14,9 @@
 #include <vector>
 
 namespace {
-    constexpr std::u8string_view working_copy_path { u8"C:\\작업 공간\\작업 복사본" };
-    constexpr std::u8string_view svn_executable { u8"C:\\Program Files\\TortoiseSVN\\bin\\svn.exe" };
-    constexpr std::u8string_view svnversion_executable { u8"C:\\Program Files\\TortoiseSVN\\bin\\svnversion.exe" };
+    const std::u8string working_copy_path { gitman::test::native_path(u8"C:\\작업 공간\\작업 복사본") };
+    const std::u8string svn_executable { gitman::test::native_executable(u8"C:\\Program Files\\TortoiseSVN\\bin\\svn.exe") };
+    const std::u8string svnversion_executable { gitman::test::native_executable(u8"C:\\Program Files\\TortoiseSVN\\bin\\svnversion.exe") };
     constexpr std::u8string_view repository_url { u8"https://svn.example.com/repo/trunk" };
 
     gitman::vcs_tool_info available_tool(const bool with_svnversion = true)
@@ -53,16 +54,17 @@ namespace {
     }
 
     // `svn info --xml` 성공 출력이다. 공식 스키마의 요소 이름을 근거로 작성했다.
-    constexpr std::u8string_view info_xml_output {
-        u8"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+    // 작업 복사본 뿌리는 이 OS의 경로 꼴이다.
+    const std::u8string info_xml_output {
+        std::u8string { u8"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
         u8"<info><entry kind=\"dir\" path=\".\" revision=\"4168\">\n"
         u8"<url>https://svn.example.com/repo/trunk</url>\n"
         u8"<relative-url>^/trunk</relative-url>\n"
         u8"<repository><root>https://svn.example.com/repo</root>\n"
         u8"<uuid>8f3a1c2e-0000-0000-0000-000000000000</uuid></repository>\n"
-        u8"<wc-info><wcroot-abspath>C:\\작업 공간\\작업 복사본</wcroot-abspath></wc-info>\n"
+        u8"<wc-info><wcroot-abspath>" } + working_copy_path + std::u8string { u8"</wcroot-abspath></wc-info>\n"
         u8"<commit revision=\"4168\"></commit>\n"
-        u8"</entry></info>\n",
+        u8"</entry></info>\n" },
     };
 
     // 로컬 조회 성공 경로의 응답이다. `info --xml` 하나, `status`, 선택적 `svnversion`
@@ -249,7 +251,7 @@ TEST_CASE("A working copy becomes a common snapshot", "[infrastructure][svn][pro
     REQUIRE(runner.request(0).arguments == std::vector<std::u8string> { u8"--non-interactive", u8"info", u8"--xml" });
     REQUIRE(runner.request(1).arguments == std::vector<std::u8string> { u8"--non-interactive", u8"status", u8"--ignore-externals" });
     // 로컬 조회는 네트워크를 쓰지 않는다.
-    REQUIRE(runner.requests_for_executable_suffix(u8"svn.exe") == 2);
+    REQUIRE(runner.requests_for_executable_suffix(gitman::test::native_executable(u8"svn.exe")) == 2);
     for (const gitman::process_request& request : runner.requests())
         for (const std::u8string& argument : request.arguments)
             REQUIRE(argument.starts_with(u8"https://") == false);

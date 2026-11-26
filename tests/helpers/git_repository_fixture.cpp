@@ -2,6 +2,7 @@
 
 #include "application/process_cancellation.h"
 #include "application/process_request.h"
+#include "domain/path_syntax.h"
 #include "domain/project.h"
 #include "infrastructure/vcs_command_runner.h"
 #include "infrastructure/vcs_execution_policy.h"
@@ -22,6 +23,21 @@ namespace gitman::testing {
             return std::filesystem::path { std::u8string { value } };
         }
 
+        // test가 적은 fixture 안의 상대 경로다. test는 Windows 꼴(`clones\repo`)로 적으므로 POSIX에서는 `\`를 구분자로
+        // 읽는다. 임시 폴더 아래에 test가 짓는 이름에는 `\`가 들어가지 않는다.
+        std::filesystem::path to_relative_path(const std::u8string_view value)
+        {
+#if defined(_WIN32)
+            return to_path(value);
+#else
+            std::u8string text { value };
+            for (char8_t& character : text)
+                if (character == u8'\\')
+                    character = u8'/';
+            return std::filesystem::path { text };
+#endif
+        }
+
         std::u8string to_utf8(const std::filesystem::path& value)
         {
             return value.u8string();
@@ -40,7 +56,7 @@ namespace gitman::testing {
             set_variable(overrides, u8"USERPROFILE", root);
             set_variable(overrides, u8"XDG_CONFIG_HOME", root);
             set_variable(overrides, u8"GIT_CONFIG_NOSYSTEM", u8"1");
-            set_variable(overrides, u8"GIT_CONFIG_GLOBAL", std::u8string { root } + u8"\\absent-gitconfig");
+            set_variable(overrides, u8"GIT_CONFIG_GLOBAL", join_native_path(root, u8"absent-gitconfig"));
 
             // 커밋 저자와 시각을 고정해 같은 준비가 항상 같은 저장소를 만들게 한다.
             set_variable(overrides, u8"GIT_AUTHOR_NAME", u8"gitman test");
@@ -75,7 +91,13 @@ namespace gitman::testing {
     git_repository_fixture::git_repository_fixture()
     {
         std::error_code error {};
+#if defined(_WIN32)
         const std::filesystem::path base { std::filesystem::temp_directory_path(error) };
+#else
+        // macOS의 임시 폴더(`/var/folders/...`)는 `/private/var`로 가는 심볼릭 링크 아래에 있다. Git이 돌려주는 경로
+        // (`--show-toplevel`, `worktree list`)는 링크를 푼 꼴이므로 뿌리를 처음부터 그 꼴로 잡아 둘을 견줄 수 있게 한다.
+        const std::filesystem::path base { std::filesystem::canonical(std::filesystem::temp_directory_path(error), error) };
+#endif
         if (static_cast<bool>(error))
             return;
 
@@ -134,12 +156,12 @@ namespace gitman::testing {
 
     std::u8string git_repository_fixture::path_of(const std::u8string_view relative) const
     {
-        return to_utf8(root_ / to_path(relative));
+        return to_utf8(root_ / to_relative_path(relative));
     }
 
     std::u8string git_repository_fixture::make_directory(const std::u8string_view relative)
     {
-        const std::filesystem::path path { root_ / to_path(relative) };
+        const std::filesystem::path path { root_ / to_relative_path(relative) };
         std::error_code error {};
         std::filesystem::create_directories(path, error);
         if (static_cast<bool>(error))
@@ -163,7 +185,7 @@ namespace gitman::testing {
 
     void git_repository_fixture::write_file(const std::u8string_view directory, const std::u8string_view relative, const std::string_view content)
     {
-        const std::filesystem::path path { to_path(directory) / to_path(relative) };
+        const std::filesystem::path path { to_path(directory) / to_relative_path(relative) };
         std::error_code error {};
         std::filesystem::create_directories(path.parent_path(), error);
 

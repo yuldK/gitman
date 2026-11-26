@@ -1,6 +1,7 @@
 #include "domain/project.h"
 #include "domain/repository_snapshot.h"
 #include "domain/vcs_tool.h"
+#include "helpers/platform_test_support.h"
 #include "helpers/vcs_test_doubles.h"
 #include "infrastructure/git_repository_provider.h"
 
@@ -14,7 +15,7 @@
 #include <vector>
 
 namespace {
-    constexpr std::u8string_view repository_path { u8"C:\\작업 공간\\repo" };
+    const std::u8string repository_path { gitman::test::native_path(u8"C:\\작업 공간\\repo") };
     constexpr std::size_t command_name_index { 7 };
 
     gitman::vcs_tool_info available_tool()
@@ -22,7 +23,7 @@ namespace {
         gitman::vcs_tool_info tool {};
         tool.kind = gitman::repository_kind::git;
         tool.availability = gitman::vcs_tool_availability::available;
-        tool.executable = u8"C:\\Program Files\\Git\\cmd\\git.exe";
+        tool.executable = gitman::test::native_executable(u8"C:\\Program Files\\Git\\cmd\\git.exe");
         tool.version = { 2, 52, 0 };
         return tool;
     }

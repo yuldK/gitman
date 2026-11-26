@@ -11,7 +11,7 @@
 #include <vector>
 
 namespace gitman::testing {
-    // 실제 `git.exe`로 임시 저장소를 만든다. 호스트에 Git이 없으면 `available()`이
+    // 실제 Git(Windows `git.exe`, macOS `git`)으로 임시 저장소를 만든다. 호스트에 Git이 없으면 `available()`이
     // 거짓이고 통합 test는 스스로 skip한다. 임시 디렉터리는 실패해도 남지 않도록
     // 소멸자에서 지운다.
     //
@@ -33,6 +33,8 @@ namespace gitman::testing {
         [[nodiscard]] process_runner& runner() const noexcept;
         [[nodiscard]] const vcs_file_probe& probe() const noexcept;
 
+        // `relative`는 fixture 뿌리 아래의 상대 경로다. `/`와 `\`를 모두 구분자로 읽는다. Windows에서는 원래 그렇고,
+        // POSIX에서는 test가 Windows 꼴(`clones\repo`)로 적은 경로를 fixture가 바꿔 읽는다.
         [[nodiscard]] std::u8string path_of(std::u8string_view relative) const;
         [[nodiscard]] std::u8string make_directory(std::u8string_view relative);
         [[nodiscard]] std::u8string make_repository(std::u8string_view relative);

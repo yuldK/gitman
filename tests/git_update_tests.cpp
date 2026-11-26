@@ -2,6 +2,7 @@
 #include "domain/repository_snapshot.h"
 #include "domain/vcs_operation.h"
 #include "domain/vcs_tool.h"
+#include "helpers/platform_test_support.h"
 #include "helpers/vcs_test_doubles.h"
 #include "infrastructure/git_repository_provider.h"
 
@@ -14,7 +15,7 @@
 #include <vector>
 
 namespace {
-    constexpr std::u8string_view repository_path { u8"C:\\작업 공간\\repo" };
+    const std::u8string repository_path { gitman::test::native_path(u8"C:\\작업 공간\\repo") };
     constexpr std::size_t command_name_index { 7 };
 
     gitman::vcs_tool_info available_tool()
@@ -22,7 +23,7 @@ namespace {
         gitman::vcs_tool_info tool {};
         tool.kind = gitman::repository_kind::git;
         tool.availability = gitman::vcs_tool_availability::available;
-        tool.executable = u8"C:\\Program Files\\Git\\cmd\\git.exe";
+        tool.executable = gitman::test::native_executable(u8"C:\\Program Files\\Git\\cmd\\git.exe");
         tool.version = { 2, 52, 0 };
         return tool;
     }
@@ -54,7 +55,7 @@ namespace {
 
     std::u8string layout_output()
     {
-        return join_lines({ u8"C:/작업 공간/repo/.git", u8"false", u8"true", u8"C:/작업 공간/repo" });
+        return join_lines({ gitman::test::native_path(u8"C:/작업 공간/repo/.git"), u8"false", u8"true", gitman::test::native_path(u8"C:/작업 공간/repo") });
     }
 
     std::u8string clean_status_output()
@@ -298,7 +299,7 @@ TEST_CASE("Interrupted operations block updates before any command", "[infrastru
     gitman::testing::fake_vcs_file_probe probe {};
     register_working_directory(probe);
     // 중단된 merge와 다른 Git 프로세스는 porcelain 출력에 나오지 않는다.
-    probe.add_file(u8"C:/작업 공간/repo/.git/MERGE_HEAD");
+    probe.add_file(gitman::test::native_path(u8"C:/작업 공간/repo/.git/MERGE_HEAD"));
     gitman::git_repository_provider provider { available_tool(), runner, probe };
 
     const gitman::repository_change_result result { provider.update(make_project(), {}, {}) };

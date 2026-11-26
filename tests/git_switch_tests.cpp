@@ -3,6 +3,7 @@
 #include "domain/repository_snapshot.h"
 #include "domain/vcs_operation.h"
 #include "domain/vcs_tool.h"
+#include "helpers/platform_test_support.h"
 #include "helpers/vcs_test_doubles.h"
 #include "infrastructure/git_repository_provider.h"
 #include "infrastructure/git_status_parser.h"
@@ -16,7 +17,7 @@
 #include <vector>
 
 namespace {
-    constexpr std::u8string_view repository_path { u8"C:\\작업 공간\\repo" };
+    const std::u8string repository_path { gitman::test::native_path(u8"C:\\작업 공간\\repo") };
     constexpr std::size_t command_name_index { 7 };
 
     gitman::vcs_tool_info available_tool()
@@ -24,7 +25,7 @@ namespace {
         gitman::vcs_tool_info tool {};
         tool.kind = gitman::repository_kind::git;
         tool.availability = gitman::vcs_tool_availability::available;
-        tool.executable = u8"C:\\Program Files\\Git\\cmd\\git.exe";
+        tool.executable = gitman::test::native_executable(u8"C:\\Program Files\\Git\\cmd\\git.exe");
         tool.version = { 2, 52, 0 };
         return tool;
     }
@@ -101,7 +102,7 @@ namespace {
 
     std::u8string layout_output()
     {
-        return join_lines({ u8"C:/작업 공간/repo/.git", u8"false", u8"true", u8"C:/작업 공간/repo" });
+        return join_lines({ gitman::test::native_path(u8"C:/작업 공간/repo/.git"), u8"false", u8"true", gitman::test::native_path(u8"C:/작업 공간/repo") });
     }
 
     std::u8string clean_status_output()
@@ -111,7 +112,7 @@ namespace {
 
     std::u8string worktree_output()
     {
-        return join_lines({ u8"worktree C:/작업 공간/repo", u8"HEAD 0123456789abcdef0123456789abcdef01234567", u8"branch refs/heads/main" });
+        return join_lines({ std::u8string { u8"worktree " } + gitman::test::native_path(u8"C:/작업 공간/repo"), u8"HEAD 0123456789abcdef0123456789abcdef01234567", u8"branch refs/heads/main" });
     }
 
     void push_local_query(gitman::testing::fake_process_runner& runner, const std::u8string_view status = {})
@@ -532,7 +533,7 @@ TEST_CASE("A switch to a remote branch uses the existing local branch", "[infras
     register_working_directory(probe);
     // 현재는 `only-local`에 있고 `origin/main`을 고른다.
     push_local_query(runner, join_lines({ u8"# branch.oid 0123456789abcdef0123456789abcdef01234567", u8"# branch.head only-local" }));
-    push_validation_queries(runner, join_lines({ u8"worktree C:/작업 공간/repo", u8"branch refs/heads/only-local" }));
+    push_validation_queries(runner, join_lines({ std::u8string { u8"worktree " } + gitman::test::native_path(u8"C:/작업 공간/repo"), u8"branch refs/heads/only-local" }));
     runner.push_response({ gitman::process_completion::exited, 0, {}, {} });
     push_local_query(runner);
     gitman::git_repository_provider provider { available_tool(), runner, probe };
@@ -608,8 +609,8 @@ TEST_CASE("Rejected switches never build a switch command", "[infrastructure][gi
     const std::u8string on_main { join_lines({ u8"# branch.oid abcdef0123", u8"# branch.head main", u8"# branch.upstream origin/main", u8"# branch.ab +0 -0" }) };
     const std::u8string on_other { join_lines({ u8"# branch.oid abcdef0123", u8"# branch.head only-local" }) };
     const std::u8string dirty { join_lines({ u8"# branch.oid abcdef0123", u8"# branch.head only-local", u8"1 .M N... 100644 100644 100644 a a a.txt" }) };
-    const std::u8string here { join_lines({ u8"worktree C:/작업 공간/repo", u8"branch refs/heads/only-local" }) };
-    const std::u8string elsewhere { join_lines({ u8"worktree C:/작업 공간/repo", u8"branch refs/heads/only-local", u8"", u8"worktree C:/작업 공간/other", u8"branch refs/heads/main" }) };
+    const std::u8string here { join_lines({ std::u8string { u8"worktree " } + gitman::test::native_path(u8"C:/작업 공간/repo"), u8"branch refs/heads/only-local" }) };
+    const std::u8string elsewhere { join_lines({ std::u8string { u8"worktree " } + gitman::test::native_path(u8"C:/작업 공간/repo"), u8"branch refs/heads/only-local", u8"", std::u8string { u8"worktree " } + gitman::test::native_path(u8"C:/작업 공간/other"), u8"branch refs/heads/main" }) };
 
     const expectation expectations[] {
         { u8"이미 대상", on_main, {}, remote_target(u8"origin", u8"main"), gitman::switch_rejection::already_on_target },

@@ -1,3 +1,5 @@
+#include "helpers/platform_test_support.h"
+
 #include "domain/function_button.h"
 #include "domain/project.h"
 #include "domain/repository_snapshot.h"
@@ -18,7 +20,7 @@ namespace {
         gitman::project_definition project {};
         project.id = { u8"frontend" };
         project.path.original = u8"frontend";
-        project.path.normalized = u8"E:/repos/frontend";
+        project.path.normalized = gitman::test::native_path(u8"E:/repos/frontend");
         project.display_name = u8"Frontend Web";
         return project;
     }
@@ -27,7 +29,7 @@ namespace {
     {
         gitman::repository_snapshot snapshot {};
         snapshot.kind = gitman::repository_kind::git;
-        snapshot.repository_root = u8"E:/repos/frontend";
+        snapshot.repository_root = gitman::test::native_path(u8"E:/repos/frontend");
         snapshot.current_reference = u8"feature/login";
         snapshot.local_revision = u8"a1b2c3d";
         return snapshot;
@@ -37,7 +39,7 @@ namespace {
     {
         gitman::repository_snapshot snapshot {};
         snapshot.kind = gitman::repository_kind::subversion;
-        snapshot.repository_root = u8"E:/repos/frontend";
+        snapshot.repository_root = gitman::test::native_path(u8"E:/repos/frontend");
         snapshot.current_reference = u8"^/trunk";
         snapshot.local_revision = u8"1234";
         snapshot.svn_repository_root = u8"https://svn.example.com/repo";
@@ -47,9 +49,9 @@ namespace {
     gitman::function_command make_command()
     {
         gitman::function_command command {};
-        command.program = u8"C:\\Program Files\\CMake\\bin\\cmake.exe";
-        command.arguments = { u8"--build", u8"E:\\repos\\frontend\\build", u8"--config", u8"Debug" };
-        command.working_directory = u8"E:\\repos\\frontend";
+        command.program = gitman::test::native_path(u8"C:\\Program Files\\CMake\\bin\\cmake.exe");
+        command.arguments = { u8"--build", gitman::test::native_path(u8"E:\\repos\\frontend\\build"), u8"--config", u8"Debug" };
+        command.working_directory = gitman::test::native_path(u8"E:\\repos\\frontend");
         return command;
     }
 
@@ -72,7 +74,7 @@ namespace {
 
 TEST_CASE("Capture requests use the function policy instead of the VCS policy", "[function_buttons][t4]")
 {
-    const std::vector<gitman::variable_binding> builtins { gitman::make_builtin_variables(u8"E:/repos/team.version-list", make_project(), nullptr) };
+    const std::vector<gitman::variable_binding> builtins { gitman::make_builtin_variables(gitman::test::native_path(u8"E:/repos/team.version-list"), make_project(), nullptr) };
     const gitman::process_request request { gitman::make_function_process_request(make_command(), 1800, builtins) };
 
     const gitman::function_command command { make_command() };
@@ -92,7 +94,7 @@ TEST_CASE("A zero timeout becomes an unlimited request", "[function_buttons][t4]
     REQUIRE(gitman::function_timeout(gitman::default_function_timeout_seconds) == std::optional<std::chrono::milliseconds> { std::chrono::milliseconds { 3'600'000 } });
     REQUIRE(gitman::function_timeout(gitman::maximum_function_timeout_seconds) == std::optional<std::chrono::milliseconds> { std::chrono::milliseconds { 86'400'000 } });
 
-    const std::vector<gitman::variable_binding> builtins { gitman::make_builtin_variables(u8"E:/repos/team.version-list", make_project(), nullptr) };
+    const std::vector<gitman::variable_binding> builtins { gitman::make_builtin_variables(gitman::test::native_path(u8"E:/repos/team.version-list"), make_project(), nullptr) };
     const gitman::process_request request { gitman::make_function_process_request(make_command(), 0, builtins) };
     REQUIRE_FALSE(request.timeout.has_value());
     // 0 ms 요청은 거부되므로 무제한이 검증을 통과하는지도 본다.
@@ -102,17 +104,17 @@ TEST_CASE("A zero timeout becomes an unlimited request", "[function_buttons][t4]
 TEST_CASE("Capture exports GITMAN variables and disables the git terminal prompt", "[function_buttons][t4]")
 {
     const gitman::repository_snapshot snapshot { make_git_snapshot() };
-    const std::vector<gitman::variable_binding> builtins { gitman::make_builtin_variables(u8"E:/repos/team.version-list", make_project(), &snapshot) };
+    const std::vector<gitman::variable_binding> builtins { gitman::make_builtin_variables(gitman::test::native_path(u8"E:/repos/team.version-list"), make_project(), &snapshot) };
     const gitman::process_request request { gitman::make_function_process_request(make_command(), 60, builtins) };
     const std::vector<gitman::process_environment_override>& overrides { request.environment_overrides };
 
-    REQUIRE(override_of(overrides, u8"GITMAN_WORKSPACE_FOLDER") == std::optional<std::optional<std::u8string>> { u8"E:\\repos" });
-    REQUIRE(override_of(overrides, u8"GITMAN_WORKSPACE_FILE") == std::optional<std::optional<std::u8string>> { u8"E:\\repos\\team.version-list" });
-    REQUIRE(override_of(overrides, u8"GITMAN_PROJECT_ROOT") == std::optional<std::optional<std::u8string>> { u8"E:\\repos\\frontend" });
+    REQUIRE(override_of(overrides, u8"GITMAN_WORKSPACE_FOLDER") == std::optional<std::optional<std::u8string>> { gitman::test::native_path(u8"E:\\repos") });
+    REQUIRE(override_of(overrides, u8"GITMAN_WORKSPACE_FILE") == std::optional<std::optional<std::u8string>> { gitman::test::native_path(u8"E:\\repos\\team.version-list") });
+    REQUIRE(override_of(overrides, u8"GITMAN_PROJECT_ROOT") == std::optional<std::optional<std::u8string>> { gitman::test::native_path(u8"E:\\repos\\frontend") });
     REQUIRE(override_of(overrides, u8"GITMAN_PROJECT_ID") == std::optional<std::optional<std::u8string>> { u8"frontend" });
     REQUIRE(override_of(overrides, u8"GITMAN_PROJECT_NAME") == std::optional<std::optional<std::u8string>> { u8"Frontend Web" });
     REQUIRE(override_of(overrides, u8"GITMAN_VCS") == std::optional<std::optional<std::u8string>> { u8"git" });
-    REQUIRE(override_of(overrides, u8"GITMAN_REPOSITORY_ROOT") == std::optional<std::optional<std::u8string>> { u8"E:\\repos\\frontend" });
+    REQUIRE(override_of(overrides, u8"GITMAN_REPOSITORY_ROOT") == std::optional<std::optional<std::u8string>> { gitman::test::native_path(u8"E:\\repos\\frontend") });
     REQUIRE(override_of(overrides, u8"GITMAN_BRANCH") == std::optional<std::optional<std::u8string>> { u8"feature/login" });
     REQUIRE(override_of(overrides, u8"GITMAN_REVISION") == std::optional<std::optional<std::u8string>> { u8"a1b2c3d" });
     REQUIRE(override_of(overrides, u8"GIT_TERMINAL_PROMPT") == std::optional<std::optional<std::u8string>> { u8"0" });
@@ -122,7 +124,7 @@ TEST_CASE("Capture exports GITMAN variables and disables the git terminal prompt
 TEST_CASE("Detached launches export GITMAN variables without the prompt override", "[function_buttons][t4]")
 {
     const gitman::repository_snapshot snapshot { make_git_snapshot() };
-    const std::vector<gitman::variable_binding> builtins { gitman::make_builtin_variables(u8"E:/repos/team.version-list", make_project(), &snapshot) };
+    const std::vector<gitman::variable_binding> builtins { gitman::make_builtin_variables(gitman::test::native_path(u8"E:/repos/team.version-list"), make_project(), &snapshot) };
     const gitman::process_launch_request request { gitman::make_function_launch_request(make_command(), builtins) };
 
     const gitman::function_command command { make_command() };
@@ -137,7 +139,7 @@ TEST_CASE("Detached launches export GITMAN variables without the prompt override
 
 TEST_CASE("Runtime GITMAN variables are removed before a local query", "[function_buttons][t4]")
 {
-    const std::vector<gitman::variable_binding> builtins { gitman::make_builtin_variables(u8"E:/repos/team.version-list", make_project(), nullptr) };
+    const std::vector<gitman::variable_binding> builtins { gitman::make_builtin_variables(gitman::test::native_path(u8"E:/repos/team.version-list"), make_project(), nullptr) };
     const std::vector<gitman::process_environment_override> overrides { gitman::function_environment_overrides(builtins, gitman::function_run_mode::capture) };
 
     REQUIRE(override_of(overrides, u8"GITMAN_PROJECT_ID") == std::optional<std::optional<std::u8string>> { u8"frontend" });
@@ -152,7 +154,7 @@ TEST_CASE("Runtime GITMAN variables are removed before a local query", "[functio
 TEST_CASE("The svn URL is never exported", "[function_buttons][t4]")
 {
     const gitman::repository_snapshot snapshot { make_svn_snapshot() };
-    const std::vector<gitman::variable_binding> builtins { gitman::make_builtin_variables(u8"E:/repos/team.version-list", make_project(), &snapshot) };
+    const std::vector<gitman::variable_binding> builtins { gitman::make_builtin_variables(gitman::test::native_path(u8"E:/repos/team.version-list"), make_project(), &snapshot) };
     const std::vector<gitman::process_environment_override> overrides { gitman::function_environment_overrides(builtins, gitman::function_run_mode::detached) };
 
     REQUIRE(override_of(overrides, u8"GITMAN_VCS") == std::optional<std::optional<std::u8string>> { u8"svn" });

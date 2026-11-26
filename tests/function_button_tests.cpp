@@ -1,3 +1,5 @@
+#include "helpers/platform_test_support.h"
+
 #include "domain/function_button.h"
 #include "domain/project.h"
 #include "domain/repository_snapshot.h"
@@ -19,7 +21,7 @@ namespace {
         gitman::project_definition project {};
         project.id = { u8"frontend" };
         project.path.original = u8"frontend";
-        project.path.normalized = u8"E:/repos/frontend";
+        project.path.normalized = gitman::test::native_path(u8"E:/repos/frontend");
         project.display_name = u8"Frontend Web";
         return project;
     }
@@ -28,7 +30,7 @@ namespace {
     {
         gitman::repository_snapshot snapshot {};
         snapshot.kind = gitman::repository_kind::git;
-        snapshot.repository_root = u8"E:/repos/frontend";
+        snapshot.repository_root = gitman::test::native_path(u8"E:/repos/frontend");
         snapshot.current_reference = u8"feature/login";
         snapshot.local_revision = u8"a1b2c3d";
         return snapshot;
@@ -38,7 +40,7 @@ namespace {
     {
         gitman::repository_snapshot snapshot {};
         snapshot.kind = gitman::repository_kind::subversion;
-        snapshot.repository_root = u8"E:/repos/frontend";
+        snapshot.repository_root = gitman::test::native_path(u8"E:/repos/frontend");
         snapshot.current_reference = u8"^/branches/release";
         snapshot.local_revision = u8"1234";
         snapshot.svn_repository_root = u8"https://svn.example.com/repo/";
@@ -49,7 +51,7 @@ namespace {
     gitman::variable_lookup make_lookup(const gitman::repository_snapshot* snapshot, std::map<std::u8string, std::u8string> environment = {})
     {
         gitman::variable_lookup lookup {};
-        lookup.builtins = gitman::make_builtin_variables(u8"E:/repos/team.version-list", make_project(), snapshot);
+        lookup.builtins = gitman::make_builtin_variables(gitman::test::native_path(u8"E:/repos/team.version-list"), make_project(), snapshot);
         lookup.environment = [environment](const std::u8string_view name) -> std::optional<std::u8string>
         {
             const auto found { environment.find(std::u8string { name }) };
@@ -99,7 +101,7 @@ namespace {
         gitman::function_button button {};
         button.id = std::u8string { id };
         button.label = std::u8string { id };
-        button.program = u8"C:\\Tools\\run.exe";
+        button.program = gitman::test::native_path(u8"C:\\Tools\\run.exe");
         button.placement = std::move(placement);
         return button;
     }
@@ -109,30 +111,31 @@ TEST_CASE("Built-in variables expand from the document and the project", "[funct
 {
     const gitman::variable_lookup lookup { make_lookup(nullptr) };
 
-    REQUIRE(expanded_text(u8"${workspaceFolder}", lookup) == u8"E:\\repos");
-    REQUIRE(expanded_text(u8"${workspaceFile}", lookup) == u8"E:\\repos\\team.version-list");
-    REQUIRE(expanded_text(u8"${projectRoot}\\build", lookup) == u8"E:\\repos\\frontend\\build");
+    REQUIRE(expanded_text(u8"${workspaceFolder}", lookup) == gitman::test::native_path(u8"E:\\repos"));
+    REQUIRE(expanded_text(u8"${workspaceFile}", lookup) == gitman::test::native_path(u8"E:\\repos\\team.version-list"));
+    REQUIRE(expanded_text(gitman::test::native_path(u8"${projectRoot}\\build"), lookup) == gitman::test::native_path(u8"E:\\repos\\frontend\\build"));
     REQUIRE(expanded_text(u8"${projectId}", lookup) == u8"frontend");
     REQUIRE(expanded_text(u8"${projectName}", lookup) == u8"Frontend Web");
     // 글자 그대로의 부분과 변수가 한 인자 안에 섞여도 된다.
-    REQUIRE(expanded_text(u8"--root=${projectRoot};id=${projectId}", lookup) == u8"--root=E:\\repos\\frontend;id=frontend");
+    REQUIRE(expanded_text(u8"--root=${projectRoot};id=${projectId}", lookup) == u8"--root=" + gitman::test::native_path(u8"E:\\repos\\frontend") + u8";id=frontend");
 }
 
 TEST_CASE("Built-in variables fall back to the original path and the id", "[function_buttons][t2]")
 {
     gitman::project_definition project { make_project() };
     project.path.normalized.clear();
-    project.path.original = u8"D:/work/legacy";
+    project.path.original = gitman::test::native_path(u8"D:/work/legacy");
     project.display_name.clear();
 
-    const std::vector<gitman::variable_binding> builtins { gitman::make_builtin_variables(u8"D:/work/team.version-list", project, nullptr) };
+    const std::vector<gitman::variable_binding> builtins { gitman::make_builtin_variables(gitman::test::native_path(u8"D:/work/team.version-list"), project, nullptr) };
     gitman::variable_lookup lookup {};
     lookup.builtins = builtins;
 
-    REQUIRE(expanded_text(u8"${projectRoot}", lookup) == u8"D:\\work\\legacy");
+    REQUIRE(expanded_text(u8"${projectRoot}", lookup) == gitman::test::native_path(u8"D:\\work\\legacy"));
     REQUIRE(expanded_text(u8"${projectName}", lookup) == u8"frontend");
 }
 
+#if defined(_WIN32)
 TEST_CASE("Path variables unify separators to backslashes", "[function_buttons][t2]")
 {
     gitman::repository_snapshot snapshot { make_git_snapshot() };
@@ -145,6 +148,20 @@ TEST_CASE("Path variables unify separators to backslashes", "[function_buttons][
     // 경로가 아닌 값은 `/`를 그대로 둔다.
     REQUIRE(expanded_text(u8"${branch}", lookup) == u8"feature/login");
 }
+#else
+TEST_CASE("Path variables keep their separators on POSIX", "[function_buttons][t2]")
+{
+    // POSIX의 구분자는 `/` 하나이고 `\`는 이름의 글자라 경로 변수를 바꾸지 않는다.
+    gitman::repository_snapshot snapshot { make_git_snapshot() };
+    snapshot.repository_root = u8"/e/repos\\frontend/sub";
+    const gitman::variable_lookup lookup { make_lookup(&snapshot) };
+
+    REQUIRE(expanded_text(u8"${workspaceFolder}|${workspaceFile}", lookup) == u8"/e/repos|/e/repos/team.version-list");
+    REQUIRE(expanded_text(u8"${projectRoot}", lookup) == u8"/e/repos/frontend");
+    REQUIRE(expanded_text(u8"${repositoryRoot}", lookup) == u8"/e/repos\\frontend/sub");
+    REQUIRE(expanded_text(u8"${branch}", lookup) == u8"feature/login");
+}
+#endif
 
 TEST_CASE("Workspace folder without a separator is unresolved", "[function_buttons][t2]")
 {
@@ -155,6 +172,7 @@ TEST_CASE("Workspace folder without a separator is unresolved", "[function_butto
     REQUIRE(expanded_text(u8"${workspaceFile}", lookup) == u8"team.version-list");
 }
 
+#if defined(_WIN32)
 TEST_CASE("Workspace folder at a drive root keeps the root separator", "[function_buttons][t2]")
 {
     gitman::variable_lookup lookup {};
@@ -167,6 +185,17 @@ TEST_CASE("Workspace folder at a drive root keeps the root separator", "[functio
     lookup.builtins = gitman::make_builtin_variables(u8"E:\\team.version-list", make_project(), nullptr);
     REQUIRE(expanded_text(u8"${workspaceFolder}", lookup) == u8"E:\\");
 }
+#else
+TEST_CASE("Workspace folder at the file system root is the root", "[function_buttons][t2]")
+{
+    gitman::variable_lookup lookup {};
+    lookup.builtins = gitman::make_builtin_variables(u8"/team.version-list", make_project(), nullptr);
+
+    // 뿌리 바로 아래 문서의 폴더는 빈 값이 아닌 `/`다.
+    REQUIRE(expanded_text(u8"${workspaceFolder}", lookup) == u8"/");
+    REQUIRE(expanded_text(u8"${workspaceFile}", lookup) == u8"/team.version-list");
+}
+#endif
 
 TEST_CASE("Empty built-in values are unresolved instead of empty arguments", "[function_buttons][t2]")
 {
@@ -203,7 +232,7 @@ TEST_CASE("Unknown repository kind leaves vcs dependent variables unresolved", "
     REQUIRE(error_kind(u8"${branch}", lookup) == gitman::expansion_error_kind::unresolved);
     REQUIRE(error_kind(u8"${svnUrl}", lookup) == gitman::expansion_error_kind::unresolved);
     // 종류와 무관한 조회 값은 그대로 풀린다.
-    REQUIRE(expanded_text(u8"${repositoryRoot} ${revision}", lookup) == u8"E:\\repos\\frontend a1b2c3d");
+    REQUIRE(expanded_text(u8"${repositoryRoot} ${revision}", lookup) == gitman::test::native_path(u8"E:\\repos\\frontend") + u8" a1b2c3d");
 }
 
 TEST_CASE("Runtime variables resolve only after a local query", "[function_buttons][t2]")
@@ -323,7 +352,7 @@ TEST_CASE("Unusable user variables are left out of the lookup", "[function_butto
     gitman::variable_lookup lookup { make_lookup(nullptr) };
     lookup.user = user;
     // 내장 변수 이름을 쓴 사용자 변수는 내장 변수를 가리지 못한다.
-    REQUIRE(expanded_text(u8"${projectRoot}", lookup) == u8"E:\\repos\\frontend");
+    REQUIRE(expanded_text(u8"${projectRoot}", lookup) == gitman::test::native_path(u8"E:\\repos\\frontend"));
     REQUIRE(error_kind(u8"${number}", lookup) == gitman::expansion_error_kind::undefined);
 }
 
@@ -394,17 +423,21 @@ TEST_CASE("Expanded values are not scanned again", "[function_buttons][t2]")
 TEST_CASE("Each argument stays one argv element after expansion", "[function_buttons][t2]")
 {
     gitman::project_definition project { make_project() };
-    project.path.normalized = u8"E:/my repos/a&b";
+    project.path.normalized = gitman::test::native_path(u8"E:/my repos/a&b");
     gitman::variable_lookup lookup {};
-    lookup.builtins = gitman::make_builtin_variables(u8"E:/my repos/team.version-list", project, nullptr);
+    lookup.builtins = gitman::make_builtin_variables(gitman::test::native_path(u8"E:/my repos/team.version-list"), project, nullptr);
 
-    const gitman::variable_expansion program { expand(u8"C:\\Tools\\run.exe", lookup) };
+    const gitman::variable_expansion program { expand(gitman::test::native_path(u8"C:\\Tools\\run.exe"), lookup) };
     const std::vector<gitman::variable_expansion> arguments { expand(u8"--root", lookup), expand(u8"${projectRoot}", lookup) };
-    REQUIRE(arguments[1].text == u8"E:\\my repos\\a&b");
+    REQUIRE(arguments[1].text == gitman::test::native_path(u8"E:\\my repos\\a&b"));
 
     const std::u8string line { gitman::build_display_command_line(program, arguments, join_for_display, mask_for_display) };
     // 공백이 든 값은 한 인자로 인용되고 `&`는 값의 일부다.
+#if defined(_WIN32)
     REQUIRE(line == u8"\"C:\\Tools\\run.exe\" --root \"E:\\my repos\\a&b\"");
+#else
+    REQUIRE(line == u8"/Tools/run.exe --root '/e/my repos/a&b'");
+#endif
 }
 
 TEST_CASE("Segments record where each span of text came from", "[function_buttons][t2]")
@@ -493,10 +526,10 @@ TEST_CASE("Display command lines keep environment spans as names", "[function_bu
     gitman::function_buttons_definition definition {};
     definition.variables.push_back({ u8"auth", { std::u8string { u8"Bearer ${env:API_KEY}" } } });
 
-    gitman::variable_lookup lookup { make_lookup(nullptr, { { u8"API_KEY", u8"s3cr3t-value" }, { u8"TOOLS", u8"C:\\Tools" } }) };
+    gitman::variable_lookup lookup { make_lookup(nullptr, { { u8"API_KEY", u8"s3cr3t-value" }, { u8"TOOLS", gitman::test::native_path(u8"C:\\Tools") } }) };
     lookup.user = gitman::make_user_variables(definition, u8"frontend");
 
-    const gitman::variable_expansion program { expand(u8"${env:TOOLS}\\run.exe", lookup) };
+    const gitman::variable_expansion program { expand(gitman::test::native_path(u8"${env:TOOLS}\\run.exe"), lookup) };
     const std::vector<gitman::variable_expansion> arguments {
         expand(u8"--key", lookup),
         expand(u8"${env:API_KEY}", lookup),
@@ -508,11 +541,15 @@ TEST_CASE("Display command lines keep environment spans as names", "[function_bu
         REQUIRE(argument.succeeded());
 
     // 실제 argv에는 값이 들어간다.
-    REQUIRE(program.text == u8"C:\\Tools\\run.exe");
+    REQUIRE(program.text == gitman::test::native_path(u8"C:\\Tools\\run.exe"));
     REQUIRE(arguments[1].text == u8"s3cr3t-value");
 
     const std::u8string line { gitman::build_display_command_line(program, arguments, join_for_display, mask_for_display) };
+#if defined(_WIN32)
     REQUIRE(line == u8"\"${env:TOOLS}\\run.exe\" --key ${env:API_KEY} \"Bearer ${env:API_KEY}\" E:\\repos\\frontend");
+#else
+    REQUIRE(line == u8"'${env:TOOLS}/run.exe' --key '${env:API_KEY}' 'Bearer ${env:API_KEY}' /e/repos/frontend");
+#endif
     REQUIRE(line.find(u8"s3cr3t") == std::u8string::npos);
 }
 
@@ -524,7 +561,7 @@ TEST_CASE("Display command lines apply secret masking", "[function_buttons][t2]"
     gitman::variable_lookup lookup { make_lookup(nullptr) };
     lookup.user = gitman::make_user_variables(definition, u8"frontend");
 
-    const gitman::variable_expansion program { expand(u8"C:\\Tools\\sync.exe", lookup) };
+    const gitman::variable_expansion program { expand(gitman::test::native_path(u8"C:\\Tools\\sync.exe"), lookup) };
     const std::vector<gitman::variable_expansion> arguments {
         expand(u8"--password", lookup),
         expand(u8"plain-secret", lookup),
@@ -532,7 +569,11 @@ TEST_CASE("Display command lines apply secret masking", "[function_buttons][t2]"
     };
 
     const std::u8string line { gitman::build_display_command_line(program, arguments, join_for_display, mask_for_display) };
+#if defined(_WIN32)
     REQUIRE(line == u8"\"C:\\Tools\\sync.exe\" --password *** https://kim:***@git.example.com/repo.git");
+#else
+    REQUIRE(line == u8"/Tools/sync.exe --password *** https://kim:***@git.example.com/repo.git");
+#endif
 
     // 마스킹 함수가 결과 전체에 한 번 적용되는지 본다.
     std::vector<std::u8string> masked_inputs {};
@@ -547,7 +588,11 @@ TEST_CASE("Display command lines apply secret masking", "[function_buttons][t2]"
     };
     REQUIRE(recorded == u8"masked");
     REQUIRE(masked_inputs.size() == 1);
+#if defined(_WIN32)
     REQUIRE(masked_inputs.front() == u8"\"C:\\Tools\\sync.exe\" --password plain-secret https://kim:hunter2@git.example.com/repo.git");
+#else
+    REQUIRE(masked_inputs.front() == u8"/Tools/sync.exe --password plain-secret https://kim:hunter2@git.example.com/repo.git");
+#endif
 }
 
 TEST_CASE("Variable references can be scanned without values", "[function_buttons][t2]")
@@ -686,6 +731,7 @@ TEST_CASE("Fourth card and unknown placements are visible as bar", "[function_bu
     REQUIRE(promoted[5] == gitman::function_placement::card);
 }
 
+#if defined(_WIN32)
 TEST_CASE("Program allow list accepts absolute exe and com paths", "[function_buttons][t4]")
 {
     const std::vector<std::u8string_view> programs {
@@ -702,7 +748,27 @@ TEST_CASE("Program allow list accepts absolute exe and com paths", "[function_bu
         REQUIRE_FALSE(gitman::check_function_program(program).has_value());
     }
 }
+#else
+TEST_CASE("Program check accepts any absolute POSIX path", "[function_buttons][t4]")
+{
+    // POSIX는 절대 경로만 본다. 확장자와 끝 글자 규칙이 없다 (ADR-008).
+    const std::vector<std::u8string_view> programs {
+        u8"/usr/local/bin/build",
+        u8"/Tools/run.sh",
+        u8"/Tools/run.exe",
+        u8"/Tools/run.bat.",
+        u8"/Tools/run ",
+        u8"/Applications/도구/빌드",
+    };
+    for (const std::u8string_view program : programs)
+    {
+        INFO(reinterpret_cast<const char*>(std::u8string { program }.c_str()));
+        REQUIRE_FALSE(gitman::check_function_program(program).has_value());
+    }
+}
+#endif
 
+#if defined(_WIN32)
 TEST_CASE("Program allow list rejects scripts trailing dots spaces and relative paths", "[function_buttons][t4]")
 {
     struct case_entry
@@ -737,6 +803,17 @@ TEST_CASE("Program allow list rejects scripts trailing dots spaces and relative 
         REQUIRE(*rejection == entry.rejection);
     }
 }
+#else
+TEST_CASE("Program check rejects relative and Windows paths on POSIX", "[function_buttons][t4]")
+{
+    for (const std::u8string_view program : { u8"run.sh", u8"tools/run", u8"./run", u8"C:\\Tools\\run.exe", u8"C:/Tools/run.exe", u8"\\Tools\\run" })
+    {
+        INFO(reinterpret_cast<const char*>(std::u8string { program }.c_str()));
+        const std::optional<gitman::function_program_rejection> rejection { gitman::check_function_program(program) };
+        REQUIRE(rejection == std::optional<gitman::function_program_rejection> { gitman::function_program_rejection::not_absolute });
+    }
+}
+#endif
 
 TEST_CASE("Allow list messages name the field and suggest an interpreter", "[function_buttons][t4]")
 {
@@ -749,6 +826,7 @@ TEST_CASE("Allow list messages name the field and suggest an interpreter", "[fun
     REQUIRE(gitman::function_program_rejection_message(gitman::function_program_rejection::trailing_dot_or_space).starts_with(u8"program"));
 }
 
+#if defined(_WIN32)
 TEST_CASE("Cmd defense corrects metacharacters from runtime variables instead of refusing them", "[function_buttons][t4][r1]")
 {
     // R1(D27)부터 `& | < > ^ ( )`는 cmd 전용 조립이 따옴표로 감싸 넘기고, R4(D30)부터 `% ! "`도 보정한다. cmd
@@ -783,6 +861,7 @@ TEST_CASE("Cmd defense corrects metacharacters from runtime variables instead of
     REQUIRE(gitman::cmd_injection_message(*finding).find(u8"${branch}") != std::u8string::npos);
     REQUIRE(gitman::cmd_injection_message(*finding).find(u8"(줄바꿈)") != std::u8string::npos);
 }
+#endif
 
 TEST_CASE("Cmd defense turns off delayed expansion for the delayed expansion mark", "[function_buttons][v][r4]")
 {
@@ -800,6 +879,7 @@ TEST_CASE("Cmd defense turns off delayed expansion for the delayed expansion mar
     REQUIRE(assembly.corrections.front().kinds == std::vector<gitman::cmd_correction_kind> { gitman::cmd_correction_kind::delayed_expansion });
 }
 
+#if defined(_WIN32)
 TEST_CASE("Cmd defense checks every uncorrectable character and environment values", "[function_buttons][t4][r1]")
 {
     const gitman::variable_expansion program { expand(u8"C:\\Windows\\System32\\CMD.EXE", make_lookup(nullptr)) };
@@ -825,6 +905,7 @@ TEST_CASE("Cmd defense checks every uncorrectable character and environment valu
     const std::vector<gitman::variable_expansion> arguments { expand(u8"${env:TARGET}", newline) };
     REQUIRE(gitman::cmd_injection_message(*gitman::find_cmd_injection(program, arguments)).find(u8"줄바꿈") != std::u8string::npos);
 }
+#endif
 
 TEST_CASE("Cmd defense lets correctable document and literal segments through", "[function_buttons][t4][r1]")
 {
@@ -844,6 +925,7 @@ TEST_CASE("Cmd defense lets correctable document and literal segments through", 
     REQUIRE_FALSE(gitman::find_cmd_injection(program, arguments).has_value());
 }
 
+#if defined(_WIN32)
 TEST_CASE("Cmd defense follows runtime values through user variables", "[function_buttons][t4]")
 {
     gitman::repository_snapshot snapshot { make_git_snapshot() };
@@ -858,7 +940,9 @@ TEST_CASE("Cmd defense follows runtime values through user variables", "[functio
     REQUIRE(finding->variable == u8"branch");
     REQUIRE(finding->character == u8'\n');
 }
+#endif
 
+#if defined(_WIN32)
 TEST_CASE("Cmd defense applies only when the program is cmd", "[function_buttons][t4]")
 {
     gitman::repository_snapshot snapshot { make_git_snapshot() };
@@ -871,3 +955,18 @@ TEST_CASE("Cmd defense applies only when the program is cmd", "[function_buttons
     REQUIRE(gitman::is_cmd_program(u8"C:/Windows/System32/Cmd.Exe"));
     REQUIRE_FALSE(gitman::is_cmd_program(u8"C:\\Windows\\System32\\cmd.com"));
 }
+#else
+TEST_CASE("Cmd defense never applies on POSIX", "[function_buttons][t4]")
+{
+    // cmd.exe는 Windows에만 있다. POSIX의 `cmd.exe`라는 이름의 파일은 보통 프로그램이라 argv 그대로 넘긴다.
+    gitman::repository_snapshot snapshot { make_git_snapshot() };
+    snapshot.current_reference = u8"feature\ncalc";
+    const gitman::variable_lookup lookup { make_lookup(&snapshot) };
+    const std::vector<gitman::variable_expansion> arguments { expand(u8"${branch}", lookup) };
+
+    REQUIRE_FALSE(gitman::find_cmd_injection(expand(u8"/Windows/System32/cmd.exe", lookup), arguments).has_value());
+    REQUIRE_FALSE(gitman::is_cmd_program(u8"/Windows/System32/Cmd.Exe"));
+    REQUIRE_FALSE(gitman::is_cmd_program(u8"cmd.exe"));
+    REQUIRE(gitman::function_command_line_syntax(u8"/Windows/System32/cmd.exe") == gitman::command_line_syntax::argv);
+}
+#endif

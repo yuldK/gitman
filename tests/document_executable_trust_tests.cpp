@@ -1,3 +1,4 @@
+#include "helpers/platform_test_support.h"
 #include "helpers/ui_test_support.h"
 #include "helpers/vcs_test_doubles.h"
 
@@ -21,9 +22,9 @@
 // 검수 S1). logic이 요청에 싣는 설정, 알림 띠, 배너 메뉴의 신뢰 확인, 환경설정의 신뢰를 보고, logic이 낸 요청을 실제
 // executor와 도구 탐색에 넣어 문서의 실행 파일이 실행되는지 본다. 프로세스와 파일은 대역이다.
 namespace {
-    constexpr std::u8string_view document_path { u8"C:\\work\\team.version-list" };
-    constexpr std::u8string_view document_git { u8"C:\\work\\tools\\git.exe" };
-    constexpr std::u8string_view app_git { u8"C:\\Apps\\Git\\cmd\\git.exe" };
+    const std::u8string document_path { gitman::test::native_path(u8"C:\\work\\team.version-list") };
+    const std::u8string document_git { gitman::test::native_executable(u8"C:\\work\\tools\\git.exe") };
+    const std::u8string app_git { gitman::test::native_executable(u8"C:\\Apps\\Git\\cmd\\git.exe") };
 
     class recording_submitter final : public gitman::operation_submitter
     {
@@ -89,7 +90,7 @@ namespace {
             gitman::project_definition project {};
             project.id.value = u8"alpha";
             project.display_name = u8"alpha";
-            project.path.original = u8"C:\\work\\alpha";
+            project.path.original = gitman::test::native_path(u8"C:\\work\\alpha");
             project.path.normalized = project.path.original;
             project.path.state = gitman::configured_path_state::available;
             document.projects.push_back(std::move(project));
@@ -207,9 +208,9 @@ namespace {
         std::vector<gitman::logic_message> emitted {};
 
         executor_fixture()
-            : executor { store, runner, probe, gitman::vcs_tool_environment { u8"C:\\Path\\Git\\cmd", {} } }
+            : executor { store, runner, probe, gitman::vcs_tool_environment { gitman::test::native_path(u8"C:\\Path\\Git\\cmd"), {} } }
         {
-            probe.add_file(u8"C:\\Path\\Git\\cmd\\git.exe");
+            probe.add_file(gitman::test::native_executable(u8"C:\\Path\\Git\\cmd\\git.exe"));
             probe.add_file(document_git);
             runner.set_default_response({ gitman::process_completion::exited, 0, u8"git version 2.45.1.windows.1\n", {} });
         }
@@ -277,7 +278,7 @@ TEST_CASE("A trusted document git executable is used and a changed one is not", 
     REQUIRE_FALSE(fixture.has_executable_notice());
 
     // 손으로 고친 다른 경로는 다시 신뢰해야 쓴다. 앱 설정이 비어 있으면 자동 탐색이다.
-    fixture.open(git_override(u8"C:\\work\\tools\\other-git.exe"));
+    fixture.open(git_override(gitman::test::native_executable(u8"C:\\work\\tools\\other-git.exe")));
     REQUIRE(fixture.submitter.last_query()->settings.git_executable.empty());
     REQUIRE(fixture.has_executable_notice());
 }
@@ -342,7 +343,7 @@ TEST_CASE("Confirming the settings without picking keeps an untrusted document e
     fixture.finish_query();
 
     fixture.controller.handle(gitman::open_settings_intent {});
-    fixture.controller.handle(gitman::set_settings_executable_intent { gitman::repository_kind::subversion, u8"C:\\Apps\\svn\\svn.exe" });
+    fixture.controller.handle(gitman::set_settings_executable_intent { gitman::repository_kind::subversion, gitman::test::native_executable(u8"C:\\Apps\\svn\\svn.exe") });
     fixture.controller.handle(gitman::confirm_settings_intent {});
     REQUIRE(fixture.submitter.last_query()->settings.git_executable.empty());
     // 신뢰는 두 값을 함께 본다. 고른 SVN 경로도 남의 Git 경로와 함께라 아직 쓰지 않는다.
@@ -357,7 +358,7 @@ TEST_CASE("A document svn executable alone is named in the notice", "[function_b
     fixture.load_settings();
     fixture.finish_settings_save();
     gitman::workspace_settings_overrides overrides {};
-    overrides.svn_executable = std::u8string { u8"C:\\work\\tools\\svn.exe" };
+    overrides.svn_executable = gitman::test::native_executable(u8"C:\\work\\tools\\svn.exe");
     fixture.open(std::move(overrides));
 
     REQUIRE(fixture.submitter.last_query()->settings.svn_executable.empty());
@@ -383,8 +384,8 @@ TEST_CASE("A document executable trust picked before the app settings arrive is 
     // 바뀐 설정으로 낸 새로 고침을 끝내 둔다. 카드가 바쁘면 읽은 뒤의 새로 고침이 미뤄진다.
     fixture.finish_query();
 
-    constexpr std::u8string_view other_document { u8"C:\\work\\other.version-list" };
-    const std::u8string other_digest { gitman::vcs_executables_trust_digest(u8"C:\\other\\git.exe", u8"") };
+    const std::u8string other_document { gitman::test::native_path(u8"C:\\work\\other.version-list") };
+    const std::u8string other_digest { gitman::vcs_executables_trust_digest(gitman::test::native_executable(u8"C:\\other\\git.exe"), u8"") };
     gitman::app_settings settings {};
     settings.trusted_vcs_executables.push_back({ std::u8string { other_document }, other_digest });
     fixture.load_settings(settings);
@@ -470,7 +471,7 @@ TEST_CASE("The executor never starts an untrusted document git executable", "[fu
         executor.run(*fixture.submitter.last_query());
         REQUIRE(executor.runner.request_count() > 0u);
         for (const gitman::process_request& request : executor.runner.requests())
-            REQUIRE(request.executable == u8"C:\\Path\\Git\\cmd\\git.exe");
+            REQUIRE(request.executable == gitman::test::native_executable(u8"C:\\Path\\Git\\cmd\\git.exe"));
     }
 
     SECTION("신뢰하면 문서가 지정한 git을 띄운다")

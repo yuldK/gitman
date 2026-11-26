@@ -43,6 +43,19 @@ namespace {
         return result;
     }
 
+    // 이 OS의 꼴로 옮긴 경로를 JSON 문자열 안에 넣을 글로 적는다 (`\`를 `\\`로).
+    [[nodiscard]] std::string json_path(const std::u8string_view windows_path)
+    {
+        std::string result {};
+        for (const char8_t value : gitman::test::native_path(windows_path))
+        {
+            if (value == u8'\\')
+                result.push_back('\\');
+            result.push_back(static_cast<char>(value));
+        }
+        return result;
+    }
+
     // 진행 중인 앱 설정 저장을 성공으로 끝낸다.
     void finish_settings_save(const function_card_submitter& submitter, gitman::logic_controller& controller)
     {
@@ -297,9 +310,16 @@ TEST_CASE("The editor rule function is the parser rule", "[function_buttons][t12
     gitman::function_button relative { button };
     relative.program = u8"tools\\run.exe";
     REQUIRE(gitman::function_button_problem(relative, names) == gitman::function_program_rejection_message(gitman::function_program_rejection::not_absolute));
+#if defined(_WIN32)
     gitman::function_button script { button };
     script.program = u8"C:\\Tools\\run.bat";
     REQUIRE(gitman::function_button_problem(script, names) == gitman::function_program_rejection_message(gitman::function_program_rejection::extension_not_allowed));
+#else
+    // POSIX는 절대 경로만 본다. 스크립트도 program이 될 수 있다.
+    gitman::function_button script { button };
+    script.program = u8"/usr/local/bin/run.sh";
+    REQUIRE(gitman::function_button_problem(script, names).empty());
+#endif
     gitman::function_button undefined { button };
     undefined.args = arguments({ u8"${tool}", u8"${missing}" });
     REQUIRE(gitman::function_button_problem(undefined, names) == u8"args[1]에서 정의되지 않은 변수를 씁니다: ${missing}");
@@ -347,7 +367,7 @@ TEST_CASE("The editor lists functions with placement marks and the card count", 
     REQUIRE(view.selected == std::optional<std::size_t> { 0 });
     REQUIRE(view.editable);
     REQUIRE(view.label.text == u8"가");
-    REQUIRE(view.program.text == u8"C:\\Tools\\run.exe");
+    REQUIRE(view.program.text == gitman::test::native_path(u8"C:\\Tools\\run.exe"));
     REQUIRE(view.timeout.text == u8"3600");
     REQUIRE(view.placement == gitman::function_placement::card);
 
@@ -378,7 +398,7 @@ TEST_CASE("Apply validates every item with the parser rule before touching the m
 
     SECTION("닫히지 않은 따옴표는 칸 아래에 알리고 Apply를 막는다")
     {
-        fixture.type(gitman::text_input_target::function_editor_program, u8"C:\\Tools\\run.exe");
+        fixture.type(gitman::text_input_target::function_editor_program, gitman::test::native_path(u8"C:\\Tools\\run.exe"));
         fixture.type(gitman::text_input_target::function_editor_arguments, u8"--name \"open");
         const gitman::function_editor_view quoted { fixture.editor() };
         REQUIRE(quoted.arguments_error);
@@ -390,7 +410,7 @@ TEST_CASE("Apply validates every item with the parser rule before touching the m
 
     SECTION("고치면 Apply가 모델을 바꾸고 곧바로 저장한다")
     {
-        fixture.type(gitman::text_input_target::function_editor_program, u8"C:\\Program Files\\Tool\\run.exe");
+        fixture.type(gitman::text_input_target::function_editor_program, gitman::test::native_path(u8"C:\\Program Files\\Tool\\run.exe"));
         fixture.type(gitman::text_input_target::function_editor_arguments, u8"--root \"${projectRoot}\\my dir\" --verbose");
         fixture.type(gitman::text_input_target::function_editor_working_directory, u8"${workspaceFolder}");
         fixture.type(gitman::text_input_target::function_editor_timeout, u8"12a0");
@@ -400,7 +420,7 @@ TEST_CASE("Apply validates every item with the parser rule before touching the m
         const gitman::function_buttons_definition& saved { fixture.saved() };
         REQUIRE(button_at(saved, 0).label == u8"빌드");
         const gitman::function_button& edited { button_at(saved, 1) };
-        REQUIRE(edited.program == u8"C:\\Program Files\\Tool\\run.exe");
+        REQUIRE(edited.program == gitman::test::native_path(u8"C:\\Program Files\\Tool\\run.exe"));
         REQUIRE(edited.args == arguments({ u8"--root", u8"${projectRoot}\\my dir", u8"--verbose" }));
         REQUIRE(edited.cwd == std::optional<std::u8string> { u8"${workspaceFolder}" });
         REQUIRE(edited.timeout_seconds == 120);
@@ -532,7 +552,7 @@ TEST_CASE("A function added with plus starts in the menu and rises on Apply", "[
 
     SECTION("카드로 올리면 저장 뒤 카드 열에 나온다")
     {
-        fixture.type(gitman::text_input_target::function_editor_program, u8"C:\\Tools\\deploy.exe");
+        fixture.type(gitman::text_input_target::function_editor_program, gitman::test::native_path(u8"C:\\Tools\\deploy.exe"));
         fixture.field(function_editor_field::placement, u8"card");
         fixture.apply();
         const gitman::function_button& added { button_at(fixture.saved(), 1) };
@@ -548,7 +568,7 @@ TEST_CASE("A function added with plus starts in the menu and rises on Apply", "[
 
     SECTION("기능 줄로 올리면 저장 뒤 기능 줄에 나온다")
     {
-        fixture.type(gitman::text_input_target::function_editor_program, u8"C:\\Tools\\deploy.exe");
+        fixture.type(gitman::text_input_target::function_editor_program, gitman::test::native_path(u8"C:\\Tools\\deploy.exe"));
         fixture.field(function_editor_field::placement, u8"bar");
         fixture.apply();
         fixture.finish_save(std::nullopt);
@@ -561,7 +581,7 @@ TEST_CASE("A function added with plus starts in the menu and rises on Apply", "[
 
     SECTION("메뉴만이면 기능 메뉴에만 있다")
     {
-        fixture.type(gitman::text_input_target::function_editor_program, u8"C:\\Tools\\deploy.exe");
+        fixture.type(gitman::text_input_target::function_editor_program, gitman::test::native_path(u8"C:\\Tools\\deploy.exe"));
         fixture.apply();
         fixture.finish_save(std::nullopt);
         REQUIRE(button_at(fixture.saved(), 1).placement.has_value() == false);
@@ -735,37 +755,48 @@ TEST_CASE("The editor preview resolves the draft with the target card", "[functi
     REQUIRE(view.preview_warnings.size() == 1u);
     REQUIRE(view.preview_warnings[0] == u8"인자: 저장소를 조회한 뒤에 풀리는 변수입니다: ${branch}");
 
-    fixture.type(gitman::text_input_target::function_editor_arguments, u8"--root \"${projectRoot}\\my dir\" ${env:SECRET}");
+    // 인자 안의 경로 구분자만 이 OS의 것으로 옮긴다.
+    fixture.type(gitman::text_input_target::function_editor_arguments, gitman::test::native_path(u8"--root \"${projectRoot}\\my dir\" ${env:SECRET}"));
     view = fixture.editor();
     REQUIRE(view.preview_warnings.empty());
     // env 구간은 이름으로 남고, 공백이 든 인자는 인용된다 (표시용 명령줄, 3.6).
+#if defined(_WIN32)
     REQUIRE(view.preview_command == u8"\"C:\\Tools\\run.exe\" --root \"C:\\work\\p00\\my dir\" ${env:SECRET}");
-    REQUIRE(view.preview_working_directory == u8"C:\\work\\p00");
+#else
+    REQUIRE(view.preview_command == u8"/Tools/run.exe --root '/work/p00/my dir' '${env:SECRET}'");
+#endif
+    REQUIRE(view.preview_working_directory == gitman::test::native_path(u8"C:\\work\\p00"));
 
     fixture.controller.handle(gitman::step_function_editor_preview_intent { true });
     REQUIRE(fixture.editor().preview_card == u8"p01");
-    REQUIRE(fixture.editor().preview_working_directory == u8"C:\\work\\p01");
+    REQUIRE(fixture.editor().preview_working_directory == gitman::test::native_path(u8"C:\\work\\p01"));
     fixture.controller.handle(gitman::step_function_editor_preview_intent { true });
     REQUIRE(fixture.editor().preview_card == u8"p00");
 
     // 허용 목록 위반도 경고다.
+#if defined(_WIN32)
     fixture.type(gitman::text_input_target::function_editor_program, u8"C:\\Tools\\run.bat");
     REQUIRE(fixture.editor().preview_warnings.size() == 1u);
     REQUIRE(fixture.editor().preview_warnings[0] == gitman::function_program_rejection_message(gitman::function_program_rejection::extension_not_allowed));
+#else
+    fixture.type(gitman::text_input_target::function_editor_program, u8"tools/run");
+    REQUIRE(fixture.editor().preview_warnings.size() == 1u);
+    REQUIRE(fixture.editor().preview_warnings[0] == gitman::function_program_rejection_message(gitman::function_program_rejection::not_absolute));
+#endif
 }
 
 TEST_CASE("The program picker fills the program field", "[function_buttons][t12][logic]")
 {
     editor_fixture fixture { make_function_card_projects(1), entries_of({ make_function_card_button(u8"a", u8"가") }) };
     fixture.open();
-    fixture.field(function_editor_field::program, u8"C:\\Program Files\\Tool\\tool.exe");
-    REQUIRE(fixture.editor().program.text == u8"C:\\Program Files\\Tool\\tool.exe");
+    fixture.field(function_editor_field::program, gitman::test::native_path(u8"C:\\Program Files\\Tool\\tool.exe"));
+    REQUIRE(fixture.editor().program.text == gitman::test::native_path(u8"C:\\Program Files\\Tool\\tool.exe"));
     fixture.field(function_editor_field::icon, u8"rocket");
     fixture.field(function_editor_field::mode, u8"detached");
     fixture.field(function_editor_field::confirm);
     fixture.apply();
     const gitman::function_button& saved { button_at(fixture.saved(), 0) };
-    REQUIRE(saved.program == u8"C:\\Program Files\\Tool\\tool.exe");
+    REQUIRE(saved.program == gitman::test::native_path(u8"C:\\Program Files\\Tool\\tool.exe"));
     REQUIRE(saved.icon == std::optional<std::u8string> { u8"rocket" });
     REQUIRE(saved.mode == gitman::function_run_mode::detached);
     REQUIRE(saved.confirm);
@@ -782,7 +813,7 @@ TEST_CASE("A document whose button list cannot be read is not written by the edi
     fixture.open();
     REQUIRE(fixture.editor().locked);
     fixture.list(function_editor_list_edit::add);
-    fixture.type(gitman::text_input_target::function_editor_program, u8"C:\\Tools\\run.exe");
+    fixture.type(gitman::text_input_target::function_editor_program, gitman::test::native_path(u8"C:\\Tools\\run.exe"));
     fixture.apply();
     REQUIRE(fixture.editor().message.starts_with(u8"문서의 function_buttons를 읽지 못해"));
     REQUIRE(fixture.last_of(gitman::operation_kind::save_document) == nullptr);
@@ -819,7 +850,7 @@ TEST_CASE("Editor saves keep trust for placement and renew it for renames and co
         std::ofstream stream { std::filesystem::path { document_path }, std::ios::binary };
         stream << "{\"schema_version\":1,\"function_buttons\":{\"buttons\":[{\"id\":\"build\",\"label\":\"빌드\","
             << (with_icon ? "\"icon\":\"tools\"," : "")
-            << "\"program\":\"C:\\\\Tools\\\\run.exe\",\"args\":[\"a b\"],\"placement\":\"card\"}]},"
+            << "\"program\":\"" << json_path(u8"C:\\Tools\\run.exe") << "\",\"args\":[\"a b\"],\"placement\":\"card\"}]},"
                   "\"projects\":[{\"id\":\"alpha\",\"path\":\""
             << root_json << "\"}]}";
     }
@@ -1061,7 +1092,9 @@ namespace {
                 text += id;
                 text += "\",\"label\":\"";
                 text += id;
-                text += "\",\"program\":\"C:\\\\Tools\\\\run.exe\"";
+                text += "\",\"program\":\"";
+                text += json_path(u8"C:\\Tools\\run.exe");
+                text += "\"";
                 if (placement.empty() == false)
                 {
                     text += ",\"placement\":\"";
@@ -1284,7 +1317,7 @@ TEST_CASE("New ids skip the ids of removed and running functions", "[function_bu
         fixture.list(function_editor_list_edit::remove);
         fixture.list(function_editor_list_edit::add);
         REQUIRE(fixture.editor().rows[1].key == u8"button-function-3");
-        fixture.type(gitman::text_input_target::function_editor_program, u8"C:\\Tools\\deploy.exe");
+        fixture.type(gitman::text_input_target::function_editor_program, gitman::test::native_path(u8"C:\\Tools\\deploy.exe"));
         fixture.apply();
         REQUIRE(fixture.editor().message == u8"\"가\"가 p00에서 실행 중입니다. 중지한 뒤 고치십시오.");
         REQUIRE(fixture.last_of(gitman::operation_kind::save_document) == nullptr);
@@ -1295,7 +1328,7 @@ TEST_CASE("New ids skip the ids of removed and running functions", "[function_bu
         fixture.open();
         fixture.list(function_editor_list_edit::remove);
         fixture.list(function_editor_list_edit::add);
-        fixture.type(gitman::text_input_target::function_editor_program, u8"C:\\Tools\\deploy.exe");
+        fixture.type(gitman::text_input_target::function_editor_program, gitman::test::native_path(u8"C:\\Tools\\deploy.exe"));
         fixture.apply();
         REQUIRE(fixture.saved().buttons.size() == 2u);
         REQUIRE(button_at(fixture.saved(), 1).id == u8"function-3");
@@ -1398,9 +1431,9 @@ TEST_CASE("The program field drops quotes pasted around a path", "[function_butt
     // 탐색기의 "경로로 복사"는 경로를 큰따옴표로 감싼다. program 칸은 경로 하나라 감싼 따옴표만 벗긴다.
     editor_fixture fixture { make_function_card_projects(1), entries_of({ make_function_card_button(u8"a", u8"가") }) };
     fixture.open();
-    fixture.type(gitman::text_input_target::function_editor_program, u8"\"C:\\Program Files\\Tool\\run.exe\"");
+    fixture.type(gitman::text_input_target::function_editor_program, u8"\"" + gitman::test::native_path(u8"C:\\Program Files\\Tool\\run.exe") + u8"\"");
     fixture.apply();
-    REQUIRE(button_at(fixture.saved(), 0).program == u8"C:\\Program Files\\Tool\\run.exe");
+    REQUIRE(button_at(fixture.saved(), 0).program == gitman::test::native_path(u8"C:\\Program Files\\Tool\\run.exe"));
 }
 
 namespace {
@@ -1518,7 +1551,7 @@ TEST_CASE("Repository editing preserves other repositories and adds only to the 
     fixture.controller.handle(gitman::open_function_editor_intent { {}, gitman::project_id { u8"p00" }, true });
     REQUIRE(fixture.editor().rows.size() == 1u);
     REQUIRE(fixture.editor().label.text == u8"새 기능");
-    fixture.type(gitman::text_input_target::function_editor_program, u8"C:\\Tools\\build.exe");
+    fixture.type(gitman::text_input_target::function_editor_program, gitman::test::native_path(u8"C:\\Tools\\build.exe"));
     fixture.apply();
     REQUIRE(fixture.saved().buttons.size() == 2u);
     REQUIRE(button_at(fixture.saved(), 0) == other);
@@ -1538,7 +1571,7 @@ TEST_CASE("Repository registration preserves unknown source items and reserves t
     editor_fixture fixture { make_function_card_projects(2), { unknown } };
     fixture.controller.handle(gitman::open_function_editor_intent { {}, gitman::project_id { u8"p00" }, true });
     REQUIRE(fixture.editor().rows.size() == 1u);
-    fixture.type(gitman::text_input_target::function_editor_program, u8"C:\\Tools\\build.exe");
+    fixture.type(gitman::text_input_target::function_editor_program, gitman::test::native_path(u8"C:\\Tools\\build.exe"));
     fixture.apply();
     REQUIRE(fixture.saved().buttons.size() == 2u);
     REQUIRE(std::get<gitman::function_source_text>(fixture.saved().buttons[0]) == unknown);

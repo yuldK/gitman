@@ -1,3 +1,5 @@
+#include "helpers/platform_test_support.h"
+
 #include "domain/app_settings.h"
 #include "domain/function_trust.h"
 #include "infrastructure/json_app_settings_store.h"
@@ -13,7 +15,20 @@
 // 확인 뒤 다시 치환)은 `logic_function_trust_tests.cpp`에 있다.
 namespace {
     constexpr std::u8string_view settings_path { u8"C:\\gitman\\gitman.app-settings.json" };
-    constexpr std::u8string_view document_path { u8"E:/repos/team.version-list" };
+    const std::u8string document_path { gitman::test::native_path(u8"E:/repos/team.version-list") };
+
+    // 이 OS의 꼴로 옮긴 경로를 JSON 문자열 안에 넣을 꼴로 적는다 (`\`를 `\\`로).
+    std::u8string json_path(const std::u8string_view windows_path)
+    {
+        std::u8string result {};
+        for (const char8_t value : gitman::test::native_path(windows_path))
+        {
+            if (value == u8'\\')
+                result.push_back(u8'\\');
+            result.push_back(value);
+        }
+        return result;
+    }
 
     // 신뢰 해시 비교용 문서다. 버튼 하나와 project 둘을 둔다.
     struct digest_document
@@ -21,7 +36,7 @@ namespace {
         std::u8string label { u8"빌드" };
         std::u8string icon { u8"tools" };
         std::u8string placement { u8"card" };
-        std::u8string program { u8"C:\\\\Tools\\\\build.exe" };
+        std::u8string program { json_path(u8"C:\\Tools\\build.exe") };
         std::u8string alpha_path { u8"alpha" };
         // 비면 `display_name`을 적지 않는다 (파서가 경로에서 만든다).
         std::u8string alpha_name {};
@@ -94,7 +109,7 @@ TEST_CASE("The trust digest changes with the definition and project paths and na
 
     // 정의가 바뀌면 다시 묻는다.
     digest_document program { base };
-    program.program = u8"C:\\\\Tools\\\\other.exe";
+    program.program = json_path(u8"C:\\Tools\\other.exe");
     REQUIRE(program.digest() != digest);
 
     // project 경로만 바꿔 `${projectRoot}`가 다른 곳을 가리켜도 다시 묻는다.
@@ -115,9 +130,9 @@ TEST_CASE("Swapping the labels or icons of two functions changes the trust diges
     {
         std::u8string source { u8R"({"schema_version":1,"function_buttons":{"buttons":[)" };
         source += u8R"({"id":"build","label":")" + std::u8string { first_label } + u8R"(","icon":")" + std::u8string { first_icon };
-        source += u8R"(","placement":"card","program":"C:\\Tools\\build.exe"},)";
+        source += u8R"(","placement":"card","program":")" + json_path(u8"C:\\Tools\\build.exe") + u8R"("},)";
         source += u8R"({"id":"wipe","label":")" + std::u8string { second_label } + u8R"(","icon":")" + std::u8string { second_icon };
-        source += u8R"(","placement":"card","program":"C:\\Tools\\wipe.exe","args":["--all"]}]},"projects":[{"id":"alpha","path":"alpha"}]})";
+        source += u8R"(","placement":"card","program":")" + json_path(u8"C:\\Tools\\wipe.exe") + u8R"(","args":["--all"]}]},"projects":[{"id":"alpha","path":"alpha"}]})";
         const gitman::workspace_document_parse_result result { gitman::parse_workspace_document_json(source, document_path) };
         REQUIRE(result.document.has_value());
         REQUIRE(result.document->function_buttons.has_value());
@@ -153,32 +168,32 @@ TEST_CASE("Trusted definitions are keyed by the document path and replaced per d
     const std::u8string first(64, u8'a');
     const std::u8string second(64, u8'b');
     gitman::app_settings settings {};
-    REQUIRE_FALSE(gitman::is_function_definition_trusted(settings, u8"D:\\ws\\team.version-list", first));
+    REQUIRE_FALSE(gitman::is_function_definition_trusted(settings, gitman::test::native_path(u8"D:\\ws\\team.version-list"), first));
 
-    REQUIRE(gitman::trust_function_definition(settings, u8"D:\\ws\\team.version-list", first));
+    REQUIRE(gitman::trust_function_definition(settings, gitman::test::native_path(u8"D:\\ws\\team.version-list"), first));
     // 같은 문서는 구분자·대소문자가 달라도 같은 열쇠다.
-    REQUIRE(gitman::is_function_definition_trusted(settings, u8"d:/WS/team.version-list", first));
-    REQUIRE_FALSE(gitman::is_function_definition_trusted(settings, u8"D:\\ws\\team.version-list", second));
-    REQUIRE_FALSE(gitman::is_function_definition_trusted(settings, u8"D:\\ws\\other.version-list", first));
-    REQUIRE_FALSE(gitman::is_function_definition_trusted(settings, u8"D:\\ws\\team.version-list", u8""));
+    REQUIRE(gitman::is_function_definition_trusted(settings, gitman::test::native_path(u8"d:/WS/team.version-list"), first));
+    REQUIRE_FALSE(gitman::is_function_definition_trusted(settings, gitman::test::native_path(u8"D:\\ws\\team.version-list"), second));
+    REQUIRE_FALSE(gitman::is_function_definition_trusted(settings, gitman::test::native_path(u8"D:\\ws\\other.version-list"), first));
+    REQUIRE_FALSE(gitman::is_function_definition_trusted(settings, gitman::test::native_path(u8"D:\\ws\\team.version-list"), u8""));
 
     // 같은 해시로 다시 기록하면 바뀐 것이 없다.
-    REQUIRE_FALSE(gitman::trust_function_definition(settings, u8"D:\\ws\\team.version-list", first));
+    REQUIRE_FALSE(gitman::trust_function_definition(settings, gitman::test::native_path(u8"D:\\ws\\team.version-list"), first));
     // 새 해시는 옛 해시를 바꾼다. 문서 하나에 항목 하나다.
-    REQUIRE(gitman::trust_function_definition(settings, u8"D:\\WS\\team.version-list", second));
+    REQUIRE(gitman::trust_function_definition(settings, gitman::test::native_path(u8"D:\\WS\\team.version-list"), second));
     REQUIRE(settings.trusted_function_definitions.size() == 1u);
-    REQUIRE(gitman::is_function_definition_trusted(settings, u8"D:\\ws\\team.version-list", second));
-    REQUIRE_FALSE(gitman::is_function_definition_trusted(settings, u8"D:\\ws\\team.version-list", first));
+    REQUIRE(gitman::is_function_definition_trusted(settings, gitman::test::native_path(u8"D:\\ws\\team.version-list"), second));
+    REQUIRE_FALSE(gitman::is_function_definition_trusted(settings, gitman::test::native_path(u8"D:\\ws\\team.version-list"), first));
 
-    REQUIRE(gitman::trust_function_definition(settings, u8"D:\\ws\\other.version-list", first));
+    REQUIRE(gitman::trust_function_definition(settings, gitman::test::native_path(u8"D:\\ws\\other.version-list"), first));
     REQUIRE(settings.trusted_function_definitions.size() == 2u);
 
     // 손으로 고친 파일에 같은 문서 항목이 둘이면 다시 신뢰할 때 하나로 줄인다.
-    settings.trusted_function_definitions.push_back({ u8"d:/ws/team.version-list", first });
-    REQUIRE(gitman::trust_function_definition(settings, u8"D:\\ws\\team.version-list", second));
+    settings.trusted_function_definitions.push_back({ gitman::test::native_path(u8"d:/ws/team.version-list"), first });
+    REQUIRE(gitman::trust_function_definition(settings, gitman::test::native_path(u8"D:\\ws\\team.version-list"), second));
     REQUIRE(settings.trusted_function_definitions.size() == 2u);
-    REQUIRE(gitman::is_function_definition_trusted(settings, u8"D:\\ws\\team.version-list", second));
-    REQUIRE_FALSE(gitman::is_function_definition_trusted(settings, u8"D:\\ws\\team.version-list", first));
+    REQUIRE(gitman::is_function_definition_trusted(settings, gitman::test::native_path(u8"D:\\ws\\team.version-list"), second));
+    REQUIRE_FALSE(gitman::is_function_definition_trusted(settings, gitman::test::native_path(u8"D:\\ws\\team.version-list"), first));
 }
 
 TEST_CASE("Trusted definitions round trip through the app settings file and keep unknown keys", "[function_buttons][t7]")
@@ -248,13 +263,13 @@ TEST_CASE("Trusted document executables are kept apart from trusted function def
 {
     const std::u8string digest(64, u8'a');
     gitman::app_settings settings {};
-    REQUIRE(gitman::trust_vcs_executables(settings, u8"D:\\ws\\team.version-list", digest));
-    REQUIRE(gitman::is_vcs_executables_trusted(settings, u8"d:/WS/team.version-list", digest));
-    REQUIRE_FALSE(gitman::is_function_definition_trusted(settings, u8"D:\\ws\\team.version-list", digest));
-    REQUIRE(gitman::trust_function_definition(settings, u8"D:\\ws\\team.version-list", std::u8string(64, u8'b')));
+    REQUIRE(gitman::trust_vcs_executables(settings, gitman::test::native_path(u8"D:\\ws\\team.version-list"), digest));
+    REQUIRE(gitman::is_vcs_executables_trusted(settings, gitman::test::native_path(u8"d:/WS/team.version-list"), digest));
+    REQUIRE_FALSE(gitman::is_function_definition_trusted(settings, gitman::test::native_path(u8"D:\\ws\\team.version-list"), digest));
+    REQUIRE(gitman::trust_function_definition(settings, gitman::test::native_path(u8"D:\\ws\\team.version-list"), std::u8string(64, u8'b')));
     REQUIRE(settings.trusted_vcs_executables.size() == 1u);
-    REQUIRE(gitman::is_vcs_executables_trusted(settings, u8"D:\\ws\\team.version-list", digest));
-    REQUIRE_FALSE(gitman::trust_vcs_executables(settings, u8"D:\\ws\\team.version-list", digest));
+    REQUIRE(gitman::is_vcs_executables_trusted(settings, gitman::test::native_path(u8"D:\\ws\\team.version-list"), digest));
+    REQUIRE_FALSE(gitman::trust_vcs_executables(settings, gitman::test::native_path(u8"D:\\ws\\team.version-list"), digest));
 }
 
 TEST_CASE("Trusted document executables round trip through the app settings file", "[function_buttons][s1][trust]")

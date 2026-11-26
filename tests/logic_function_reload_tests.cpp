@@ -290,7 +290,12 @@ TEST_CASE("Reloading, closing or opening another document while a capture runs a
         REQUIRE(dialog->items[0].mode_text == u8"실행 중");
         REQUIRE(dialog->items[1].label == u8"빌드 (p01)");
         REQUIRE(dialog->items[1].mode_text == u8"시작 대기");
+        // 표시용 명령줄이다. Windows는 program을 늘 큰따옴표로 감싸고 POSIX 셸 꼴은 특수 글자가 없으면 그대로 둔다.
+#if defined(_WIN32)
         REQUIRE(dialog->items[0].lines.front().text == u8"\"C:\\Tools\\run.exe\"");
+#else
+        REQUIRE(dialog->items[0].lines.front().text == u8"/Tools/run.exe");
+#endif
         REQUIRE(dialog->confirm_label == u8"중지하고 읽기");
         REQUIRE(dialog->exit_application == false);
         REQUIRE(fixture.request_count(gitman::operation_kind::load_document) == 0u);

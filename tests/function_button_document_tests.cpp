@@ -3,6 +3,7 @@
 #include "domain/discovery.h"
 #include "domain/function_trust.h"
 #include "helpers/discovery_test_doubles.h"
+#include "helpers/platform_test_support.h"
 #include "infrastructure/json_project_store.h"
 #include "infrastructure/json_workspace_document.h"
 #include "platform/win32/workspace_document_file_system.h"
@@ -28,7 +29,58 @@
 #endif
 
 namespace {
-    constexpr std::u8string_view test_document_path { u8"E:/repos/team.version-list" };
+    const std::u8string test_document_path { gitman::test::native_path(u8"E:/repos/team.version-list") };
+
+    // test와 fixture에 Windows 꼴로 적은 JSON 문서의 절대 경로 문자열 값(`"C:\\Tools\\x.exe"`)을 이 OS의 꼴로 옮긴다.
+    // Windows에서는 그대로다. POSIX에서는 값마다 `native_path`를 적용한다 (`"/Tools/x.exe"`). 드라이브 문자로 시작하지 않는
+    // 값(상대 경로, 변수로 시작하는 경로)은 건드리지 않는다. 옮긴 값에는 드라이브가 없으므로 두 번 적용해도 같다.
+    std::u8string native_json(const std::u8string_view source)
+    {
+#if defined(_WIN32)
+        return std::u8string { source };
+#else
+        const auto is_ascii_letter = [](const char8_t value)
+        {
+            return (value >= u8'A' && value <= u8'Z') || (value >= u8'a' && value <= u8'z');
+        };
+        std::u8string result {};
+        std::size_t index { 0 };
+        while (index < source.size())
+        {
+            const char8_t value { source[index] };
+            result.push_back(value);
+            ++index;
+            if (value != u8'"')
+                continue;
+            const std::u8string_view rest { source.substr(index) };
+            const bool drive_path { rest.size() >= 3 && is_ascii_letter(rest[0]) && rest[1] == u8':' && (rest[2] == u8'/' || rest.substr(2).starts_with(u8"\\\\")) };
+            if (drive_path == false)
+                continue;
+            // 닫는 따옴표까지 JSON 이스케이프를 풀어 읽고, 옮긴 값을 다시 이스케이프해 적는다.
+            std::u8string text {};
+            while (index < source.size() && source[index] != u8'"')
+            {
+                if (source[index] == u8'\\' && index + 1 < source.size())
+                {
+                    text.push_back(source[index + 1]);
+                    index += 2;
+                }
+                else
+                {
+                    text.push_back(source[index]);
+                    ++index;
+                }
+            }
+            for (const char8_t path_value : gitman::test::native_path(text))
+            {
+                if (path_value == u8'"' || path_value == u8'\\')
+                    result.push_back(u8'\\');
+                result.push_back(path_value);
+            }
+        }
+        return result;
+#endif
+    }
 
     std::u8string load_fixture(const std::string_view file_name)
     {
@@ -37,10 +89,10 @@ namespace {
         REQUIRE(stream.is_open());
         const std::string bytes { std::istreambuf_iterator<char> { stream }, std::istreambuf_iterator<char> {} };
         REQUIRE_FALSE(stream.bad());
-        return {
+        return native_json({
             reinterpret_cast<const char8_t*>(bytes.data()),
             bytes.size(),
-        };
+        });
     }
 
     std::u8string read_file(const std::u8string_view path)
@@ -137,7 +189,7 @@ namespace {
 
     gitman::workspace_document_parse_result parse(const std::u8string_view source)
     {
-        return gitman::parse_workspace_document_json(source, test_document_path);
+        return gitman::parse_workspace_document_json(native_json(source), test_document_path);
     }
 
     // 신뢰 해시 비교용 문서다. 두 번째 버튼은 id 규칙을 어겨 원문으로 남는다.
@@ -160,7 +212,7 @@ namespace {
         source.append(u8R"(","placement":")");
         source.append(placement);
         source.append(u8R"(","program":"C:\\Tools\\x.exe"}]},"projects":[{"id":"alpha","path":"alpha"}]})");
-        return source;
+        return native_json(source);
     }
 
     // 한 줄짜리 문서다. 분기 하나씩을 고정하는 test가 쓴다.
@@ -171,7 +223,7 @@ namespace {
         source.append(u8R"(,"projects":)");
         source.append(projects);
         source.push_back(u8'}');
-        return source;
+        return native_json(source);
     }
 
     std::u8string numbered(const std::u8string_view prefix, const std::size_t index)
@@ -223,7 +275,7 @@ TEST_CASE("Function button fixture parses without warnings", "[function_buttons]
     REQUIRE(build.id == u8"build");
     REQUIRE(build.label == u8"빌드");
     REQUIRE(build.icon == std::optional<std::u8string> { u8"tools" });
-    REQUIRE(build.program == u8"C:\\Program Files\\CMake\\bin\\cmake.exe");
+    REQUIRE(build.program == gitman::test::native_path(u8"C:\\Program Files\\CMake\\bin\\cmake.exe"));
     REQUIRE(build.args == std::vector<std::u8string> { u8"--build", u8"${projectRoot}\\build", u8"--config", u8"${build_config}" });
     REQUIRE(build.timeout_seconds == 1800);
     REQUIRE(build.project_ids == std::optional<std::vector<std::u8string>> { std::vector<std::u8string> { u8"frontend", u8"backend" } });
@@ -296,7 +348,7 @@ TEST_CASE("Invalid function button items warn and keep their source in place", "
     REQUIRE(source_at(definition, 6).json.find(u8"dup.exe") != std::u8string::npos);
     REQUIRE(source_at(definition, 15).json == u8"\"not an object\"");
     // 원문은 문서의 키 순서를 지킨다.
-    REQUIRE(source_at(definition, 9).json == u8R"({"id":"badargs","label":"인자","program":"C:\\Tools\\x.exe","args":["a",1]})");
+    REQUIRE(source_at(definition, 9).json == native_json(u8R"({"id":"badargs","label":"인자","program":"C:\\Tools\\x.exe","args":["a",1]})"));
 
     // 통과한 항목은 실패 항목 사이에서도 문서 순서를 지킨다.
     REQUIRE(button_at(definition, 0).id == u8"build");
@@ -912,6 +964,7 @@ TEST_CASE("Each card over 20 functions gets one warning on its own 21st item", "
     REQUIRE(beta->message.find(u8"beta 카드") != std::u8string::npos);
 }
 
+#if defined(_WIN32)
 TEST_CASE("A static program outside the allow list skips only that button", "[function_buttons][t4]")
 {
     const std::u8string source {
@@ -965,6 +1018,39 @@ TEST_CASE("A static program outside the allow list skips only that button", "[fu
     REQUIRE(source_at(definition, 1).json == u8R"({"id":"script","label":"스크립트","program":"C:\\Tools\\run.bat"})");
     REQUIRE(result.diagnostics.size() == cases.size());
 }
+#else
+TEST_CASE("A static relative program skips only that button", "[function_buttons][t4]")
+{
+    // POSIX는 절대 경로만 본다. 스크립트, 점·공백으로 끝나는 이름도 program이 될 수 있다 (ADR-008).
+    const std::u8string source {
+        document_with(
+            u8R"({"buttons":[)"
+            u8R"({"id":"before","label":"앞","program":"/Tools/x"},)"
+            u8R"({"id":"script","label":"스크립트","program":"/Tools/run.sh"},)"
+            u8R"({"id":"dot","label":"점","program":"/Tools/run.bat."},)"
+            u8R"({"id":"relative","label":"상대","program":"tools/run"},)"
+            u8R"({"id":"after","label":"뒤","program":"/Tools/RUN.EXE"}]})"
+            , u8R"([{"id":"alpha","path":"alpha"}])"
+        )
+    };
+    const gitman::workspace_document_parse_result result { parse(source) };
+    REQUIRE(result.document.has_value());
+    REQUIRE_FALSE(result.has_errors());
+    const gitman::function_buttons_definition& definition { *result.document->function_buttons };
+    REQUIRE(definition.buttons.size() == 5u);
+
+    REQUIRE(button_at(definition, 0).id == u8"before");
+    REQUIRE(button_at(definition, 1).id == u8"script");
+    REQUIRE(button_at(definition, 2).id == u8"dot");
+    REQUIRE(button_at(definition, 4).id == u8"after");
+    static_cast<void>(source_at(definition, 3));
+    const gitman::diagnostic* const skipped { find_diagnostic(result.diagnostics, button_pointer(3)) };
+    REQUIRE(skipped != nullptr);
+    REQUIRE(skipped->code == gitman::diagnostic_code::invalid_function_button);
+    REQUIRE(skipped->message.find(u8"절대 경로여야 합니다") != std::u8string::npos);
+    REQUIRE(result.diagnostics.size() == 1u);
+}
+#endif
 
 TEST_CASE("A program with variables passes the allow list when read", "[function_buttons][t4]")
 {
@@ -1000,7 +1086,7 @@ namespace {
         const gitman::testing::scoped_scan_directory directory {};
         REQUIRE(directory.available());
         const std::u8string document_path { directory.path_of(u8"team.version-list") };
-        write_file(document_path, source);
+        write_file(document_path, native_json(source));
 
         gitman::win32::workspace_document_file_system file_system {};
         fake_project_path_resolver resolver {};
@@ -1146,7 +1232,7 @@ TEST_CASE("Failed items and unknown keys stay in place through the writer", "[fu
     REQUIRE(find_diagnostic(trip.reloaded.diagnostics, button_pointer(16) + u8"/future_key") != nullptr);
     REQUIRE(trip.bytes.find(u8"\"keep\": true") != std::u8string::npos);
     // 중복 id의 뒤 항목(실패)은 앞 항목의 template이 되지 않는다. 앞 항목은 알 수 없는 키 없이 그대로다.
-    REQUIRE(button_at(after, 0).program == u8"C:\\Tools\\build.exe");
+    REQUIRE(button_at(after, 0).program == gitman::test::native_path(u8"C:\\Tools\\build.exe"));
     REQUIRE(after.source_digest_input == before.source_digest_input);
 }
 
@@ -1280,9 +1366,16 @@ TEST_CASE("A placement change keeps stated default fields and the trust digest",
 TEST_CASE("A button added with the id of a failed item does not inherit its unknown keys", "[function_buttons][t12][store]")
 {
     // 쓰기 함수의 template 대체를 좁혔다 (T10에서 넘어온 일, 3.9). 같은 id의 통과 항목이 없는 실패 항목 원문은 template이 되지 않는다.
+#if defined(_WIN32)
     const std::u8string source {
         document_with(u8R"({"buttons":[{"id":"x","label":"엑스","program":"C:\\x.bat","future_key":1},{"id":"b","label":"비","program":"C:\\b.exe"}]})", u8R"([{"id":"alpha","path":"alpha"}])")
     };
+#else
+    // POSIX에는 확장자 허용 목록이 없으므로 상대 경로로 검증에 실패하게 한다.
+    const std::u8string source {
+        document_with(u8R"({"buttons":[{"id":"x","label":"엑스","program":"x.bat","future_key":1},{"id":"b","label":"비","program":"C:\\b.exe"}]})", u8R"([{"id":"alpha","path":"alpha"}])")
+    };
+#endif
     const saved_round_trip trip {
         save_round_trip(source
             , [](gitman::workspace_document& document)
@@ -1290,7 +1383,7 @@ TEST_CASE("A button added with the id of a failed item does not inherit its unkn
                 gitman::function_button added {};
                 added.id = u8"x";
                 added.label = u8"새 엑스";
-                added.program = u8"C:\\x.exe";
+                added.program = gitman::test::native_path(u8"C:\\x.exe");
                 document.function_buttons->buttons.emplace_back(added);
             }
         )
@@ -1387,7 +1480,7 @@ TEST_CASE("A null button list takes the buttons the editor added", "[function_bu
                 gitman::function_button button {};
                 button.id = u8"function-1";
                 button.label = u8"새 기능";
-                button.program = u8"C:\\x.exe";
+                button.program = gitman::test::native_path(u8"C:\\x.exe");
                 document.function_buttons->buttons.emplace_back(std::move(button));
             }
         )

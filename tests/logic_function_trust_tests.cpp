@@ -2,6 +2,7 @@
 #include "application/logic_controller.h"
 #include "application/process_request.h"
 #include "domain/function_trust.h"
+#include "helpers/platform_test_support.h"
 #include "helpers/ui_test_support.h"
 #include "infrastructure/function_execution_policy.h"
 #include "presentation/list_metrics.h"
@@ -31,8 +32,11 @@ namespace {
     using gitman::testing::find;
     using gitman::testing::id_of;
     using gitman::testing::make_tree;
+    using gitman::test::native_path;
 
-    constexpr std::u8string_view document_path { u8"C:\\work\\projects.version-list" };
+    // `C:\` 꼴로 적은 경로를 이 OS의 꼴로 옮긴 값이다.
+    const std::u8string document_path { native_path(u8"C:\\work\\projects.version-list") };
+    const std::u8string default_program { native_path(u8"C:\\Tools\\build.exe") };
 
     class recording_submitter final : public gitman::operation_submitter
     {
@@ -73,13 +77,13 @@ namespace {
         gitman::project_definition project {};
         project.id.value = id;
         project.display_name = id;
-        project.path.original = std::u8string { root } + std::u8string { id };
+        project.path.original = native_path(std::u8string { root } + std::u8string { id });
         project.path.normalized = project.path.original;
         project.path.state = gitman::configured_path_state::available;
         return project;
     }
 
-    gitman::function_button make_button(const std::u8string_view id, const std::u8string_view label, const std::u8string_view program = u8"C:\\Tools\\build.exe")
+    gitman::function_button make_button(const std::u8string_view id, const std::u8string_view label, const std::u8string_view program = default_program)
     {
         gitman::function_button button {};
         button.id = id;
@@ -98,7 +102,7 @@ namespace {
         event.result.snapshot.kind = gitman::repository_kind::git;
         event.result.snapshot.availability = gitman::repository_availability::ready;
         event.result.snapshot.current_reference = branch;
-        event.result.snapshot.repository_root = std::u8string { u8"C:\\work\\" } + std::u8string { id };
+        event.result.snapshot.repository_root = native_path(std::u8string { u8"C:\\work\\" } + std::u8string { id });
         event.result.snapshot.local_revision = u8"a1b2c3d";
         event.result.snapshot.working_tree.state = gitman::working_tree_state::clean;
         return event;
@@ -291,7 +295,7 @@ TEST_CASE("An untrusted definition asks before the first run and remembers the t
     fixture.load_settings();
     gitman::function_button build { make_button(u8"build", u8"빌드") };
     build.args = { u8"--config", u8"${config}", u8"--token", u8"abc123secret", u8"${env:API_KEY}" };
-    gitman::function_button lint { make_button(u8"lint", u8"린트", u8"C:\\Tools\\lint.exe") };
+    gitman::function_button lint { make_button(u8"lint", u8"린트", native_path(u8"C:\\Tools\\lint.exe")) };
     lint.mode = gitman::function_run_mode::detached;
     gitman::function_buttons_definition definition { make_definition({ lint, build }) };
     definition.variables.push_back({ u8"config", std::u8string { u8"Debug" } });
@@ -320,7 +324,7 @@ TEST_CASE("An untrusted definition asks before the first run and remembers the t
     REQUIRE(first.label == u8"빌드");
     REQUIRE(first.mode_text == u8"출력을 로그로 받기");
     const std::u8string text { joined_lines(first) };
-    REQUIRE(contains(text, u8"C:\\Tools\\build.exe\n"));
+    REQUIRE(contains(text, native_path(u8"C:\\Tools\\build.exe\n")));
     REQUIRE(contains(text, u8"--config ${config} --token "));
     REQUIRE(contains(text, u8"${env:API_KEY}"));
     REQUIRE(contains(text, u8"작업 폴더 ${projectRoot}"));
@@ -431,7 +435,7 @@ TEST_CASE("The trust is asked again when the definition or a project path or nam
 
     SECTION("another document with the same definition")
     {
-        fixture.open(projects, make_definition({ make_button(u8"build", u8"빌드") }), u8"C:\\work\\other.version-list");
+        fixture.open(projects, make_definition({ make_button(u8"build", u8"빌드") }), native_path(u8"C:\\work\\other.version-list"));
         fixture.run(u8"alpha", u8"build");
         REQUIRE(fixture.dialog().has_value());
     }
@@ -477,7 +481,7 @@ TEST_CASE("A trust asked for a run pressed before the app settings arrive is sav
     REQUIRE_FALSE(fixture.saved_trust().has_value());
 
     gitman::app_settings stored {};
-    stored.trusted_function_definitions.push_back({ u8"C:\\work\\old.version-list", std::u8string(64, u8'e') });
+    stored.trusted_function_definitions.push_back({ native_path(u8"C:\\work\\old.version-list"), std::u8string(64, u8'e') });
     gitman::app_settings_loaded_event event {};
     event.operation_id = load_id;
     event.settings = stored;
@@ -537,11 +541,11 @@ TEST_CASE("A run waiting for the app settings is dropped when another document o
     fixture.open({ make_project(u8"alpha") }, definition);
     fixture.run(u8"alpha", u8"build");
     // 같은 카드와 기능이 있는 다른 문서다. 기다리던 실행은 이전 문서의 것이라 버린다.
-    fixture.open({ make_project(u8"alpha") }, definition, u8"C:\\work\\other.version-list");
+    fixture.open({ make_project(u8"alpha") }, definition, native_path(u8"C:\\work\\other.version-list"));
 
     gitman::app_settings_loaded_event event {};
     event.operation_id = load_id;
-    event.settings.trusted_function_definitions.push_back({ u8"C:\\work\\other.version-list", gitman::function_trust_digest(definition, projects) });
+    event.settings.trusted_function_definitions.push_back({ native_path(u8"C:\\work\\other.version-list"), gitman::function_trust_digest(definition, projects) });
     fixture.controller.handle(std::move(event));
 
     REQUIRE_FALSE(fixture.dialog().has_value());
@@ -574,11 +578,17 @@ TEST_CASE("A confirm button previews the display command line before every run",
     REQUIRE(dialog->items.size() == 1u);
     // 로그 시작 줄과 같은 표시용 명령줄이다. env는 이름으로 남고 비밀은 가린다 (3.6).
     const std::u8string text { joined_lines(dialog->items.front()) };
+#if defined(_WIN32)
     REQUIRE(contains(text, u8"\"C:\\Tools\\build.exe\" --token "));
     REQUIRE(contains(text, u8"${env:API_KEY} main\n"));
+#else
+    // macOS의 표시용 명령줄은 POSIX 셸 인용이다.
+    REQUIRE(contains(text, u8"/Tools/build.exe --token "));
+    REQUIRE(contains(text, u8"'${env:API_KEY}' main\n"));
+#endif
     REQUIRE_FALSE(contains(text, u8"abc123secret"));
     REQUIRE_FALSE(contains(text, u8"env-secret"));
-    REQUIRE(dialog->items.front().lines.back().text == u8"작업 폴더 C:\\work\\alpha");
+    REQUIRE(dialog->items.front().lines.back().text == u8"작업 폴더 " + native_path(u8"C:\\work\\alpha"));
 
     fixture.confirm();
     REQUIRE(fixture.functions.requests.size() == 1u);
@@ -610,8 +620,12 @@ TEST_CASE("An untrusted confirm button shows the preview inside the trust dialog
     REQUIRE(dialog->mode == gitman::function_confirm_mode::trust);
     const std::u8string text { joined_lines(dialog->items.front()) };
     REQUIRE(contains(text, u8"${branch}\n"));
+#if defined(_WIN32)
     REQUIRE(contains(text, u8"실행할 명령 \"C:\\Tools\\build.exe\" main\n"));
-    REQUIRE(contains(text, u8"실행할 작업 폴더 C:\\work\\alpha\n"));
+#else
+    REQUIRE(contains(text, u8"실행할 명령 /Tools/build.exe main\n"));
+#endif
+    REQUIRE(contains(text, u8"실행할 작업 폴더 " + native_path(u8"C:\\work\\alpha\n")));
     // 미리보기 줄은 누른 `confirm` 기능에만 붙는다.
     REQUIRE_FALSE(contains(joined_lines(dialog->items[1]), u8"실행할 명령"));
 
@@ -640,7 +654,7 @@ TEST_CASE("The confirm dialog wraps long lines and reveals hidden characters", "
     std::u8string payload { u8"Write-Host ok" };
     payload += std::u8string(200, u8' ');
     payload += u8"; Remove-Item -Recurse C:\\data";
-    gitman::function_button script { make_button(u8"script", u8"스크립트", u8"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe") };
+    gitman::function_button script { make_button(u8"script", u8"스크립트", native_path(u8"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe")) };
     script.args = { u8"-Command", payload, u8"a\nb\u202Ec" };
     fixture.open({ make_project(u8"alpha") }, make_definition({ script }));
 
@@ -804,7 +818,7 @@ TEST_CASE("Closing or opening a document drops a pending confirmation", "[functi
 
     SECTION("open another")
     {
-        fixture.controller.handle(gitman::open_document_intent { u8"C:\\work\\other.version-list" });
+        fixture.controller.handle(gitman::open_document_intent { native_path(u8"C:\\work\\other.version-list") });
     }
 
     REQUIRE_FALSE(fixture.dialog().has_value());
@@ -864,7 +878,7 @@ TEST_CASE("The confirm dialog tree wires its buttons, scrim and wheel", "[functi
     REQUIRE(item != nullptr);
     REQUIRE(item->tab_stop() == false);
     REQUIRE(item->accessibility().role == luil::access_role::list_item);
-    REQUIRE(item->accessibility().name.starts_with(u8"빌드, 출력을 로그로 받기, C:\\Tools\\build.exe"));
+    REQUIRE(item->accessibility().name.starts_with(u8"빌드, 출력을 로그로 받기, " + native_path(u8"C:\\Tools\\build.exe")));
     REQUIRE(tree->find(gitman::ui::function_confirm_dialog_item_id(1)) != nullptr);
 
     // 대상·안내·경고 줄은 panel의 화면 읽기 이름으로 닿는다.
@@ -890,6 +904,9 @@ TEST_CASE("The confirm dialog tree wires its buttons, scrim and wheel", "[functi
     REQUIRE(scroll->delta == 24.0f);
 }
 
+// cmd.exe 보정·경고·최종 승인과 배치 파일 확인(S3)은 Windows의 cmd 규칙이다. macOS에는 cmd.exe가 없어 `is_cmd_program`이
+// 늘 거짓이고, 같은 이름의 프로그램은 보통 argv 프로그램으로 돈다 (아래 `#else`의 짝 test).
+#if defined(_WIN32)
 namespace {
     constexpr std::u8string_view system_cmd { u8"C:\\Windows\\System32\\cmd.exe" };
 
@@ -1554,6 +1571,32 @@ TEST_CASE("An unsuccessful cmd inspection never continues into the user program"
         REQUIRE(fixture.submitter.last_of(gitman::operation_kind::inspect_cmd_target)->operation_id != request.operation_id);
     }
 }
+#else
+TEST_CASE("A program named cmd.exe runs without the cmd approval or batch check on macOS", "[function_buttons][r4][s3]")
+{
+    trust_fixture fixture {};
+    gitman::function_button batch { make_button(u8"batch", u8"배치", native_path(u8"C:\\Windows\\System32\\cmd.exe")) };
+    batch.args = { u8"/d", u8"/c", u8"${projectRoot}/tools/run.bat", u8"${branch}" };
+    const gitman::function_buttons_definition definition { make_definition({ batch }) };
+    const gitman::project_definition projects[] { make_project(u8"alpha") };
+    gitman::app_settings settings {};
+    settings.trusted_function_definitions.push_back({ document_path, gitman::function_trust_digest(definition, projects) });
+    fixture.load_settings(settings);
+    fixture.open({ make_project(u8"alpha") }, definition);
+    fixture.query(u8"alpha", u8"main&whoami");
+
+    fixture.controller.handle(gitman::run_function_intent { gitman::project_id { u8"alpha" }, u8"batch" });
+
+    // 배치 파일 확인을 내지 않고 보정 승인도 묻지 않는다. 메타 문자가 든 값은 argv의 한 값 그대로다.
+    REQUIRE(fixture.submitter.last_of(gitman::operation_kind::inspect_cmd_target) == nullptr);
+    REQUIRE_FALSE(fixture.dialog().has_value());
+    REQUIRE(fixture.functions.requests.size() == 1u);
+    const gitman::process_request& command { std::get<gitman::process_request>(fixture.functions.requests.front().command) };
+    REQUIRE(command.syntax == gitman::command_line_syntax::argv);
+    REQUIRE(command.arguments == std::vector<std::u8string> { u8"/d", u8"/c", u8"/work/alpha/tools/run.bat", u8"main&whoami" });
+    REQUIRE(fixture.last_log(u8"alpha").text == u8"[배치] 실행: /Windows/System32/cmd.exe /d /c /work/alpha/tools/run.bat 'main&whoami'");
+}
+#endif
 
 TEST_CASE("Assistive technology sets the confirm dialog scrollbar", "[function_buttons][s4][ui]")
 {

@@ -1,5 +1,6 @@
 #include "application/app_commands.h"
 #include "application/logic_controller.h"
+#include "helpers/platform_test_support.h"
 #include "helpers/ui_test_support.h"
 #include "presentation/ui/discovery_dialog_element.h"
 #include "presentation/ui/element_kinds.h"
@@ -20,6 +21,8 @@ namespace {
     using gitman::testing::find;
     using gitman::testing::id_of;
     using gitman::testing::make_tree;
+    // `C:\` 꼴로 적은 경로를 이 OS의 꼴로 옮긴다.
+    using gitman::test::native_path;
 
     class recording_submitter final : public gitman::operation_submitter
     {
@@ -37,7 +40,7 @@ namespace {
     {
         gitman::discovery_candidate candidate {};
         candidate.directory_name = name;
-        candidate.absolute_path = std::u8string { u8"C:\\work\\scan\\" } + std::u8string { name };
+        candidate.absolute_path = native_path(u8"C:\\work\\scan\\") + std::u8string { name };
         candidate.normalized_path = candidate.absolute_path;
         candidate.kind = kind;
         candidate.exclusion = exclusion;
@@ -55,15 +58,15 @@ namespace {
         discovery_fixture()
         {
             controller.handle(gitman::window_metrics_intent { 800.0f, 600.0f, 1.0f });
-            controller.handle(gitman::open_document_intent { u8"C:\\work\\p.version-list" });
+            controller.handle(gitman::open_document_intent { native_path(u8"C:\\work\\p.version-list") });
             gitman::document_loaded_event loaded {};
             gitman::workspace_document document {};
-            document.document_path = u8"C:\\work\\p.version-list";
+            document.document_path = native_path(u8"C:\\work\\p.version-list");
 
             gitman::project_definition alpha {};
             alpha.id.value = u8"alpha";
             alpha.display_name = u8"alpha";
-            alpha.path.original = u8"C:\\work\\alpha";
+            alpha.path.original = native_path(u8"C:\\work\\alpha");
             alpha.path.normalized = alpha.path.original;
             document.projects.push_back(std::move(alpha));
 
@@ -80,7 +83,7 @@ namespace {
             controller.handle(std::move(local));
             submitter.requests.clear();
 
-            controller.handle(gitman::begin_discovery_intent { u8"C:\\work\\scan" });
+            controller.handle(gitman::begin_discovery_intent { native_path(u8"C:\\work\\scan") });
             REQUIRE(submitter.requests.size() == 1u);
             scan_operation_id = submitter.requests.front().operation_id;
         }
@@ -112,7 +115,7 @@ TEST_CASE("Opening the discovery dialog submits a scan with the document copy", 
     discovery_fixture fixture {};
     const gitman::operation_request& scan { fixture.submitter.requests.front() };
     REQUIRE(scan.kind == gitman::operation_kind::discover_projects);
-    REQUIRE(scan.scan_root == u8"C:\\work\\scan");
+    REQUIRE(scan.scan_root == native_path(u8"C:\\work\\scan"));
     REQUIRE(scan.document.has_value());
     REQUIRE(scan.document->projects.size() == 1u);
 
@@ -126,7 +129,7 @@ TEST_CASE("The discovery dialog does not open without a document", "[logic][disc
 {
     recording_submitter submitter {};
     gitman::logic_controller controller { submitter };
-    controller.handle(gitman::begin_discovery_intent { u8"C:\\work\\scan" });
+    controller.handle(gitman::begin_discovery_intent { native_path(u8"C:\\work\\scan") });
 
     REQUIRE(submitter.requests.empty());
     REQUIRE(controller.make_view_snapshot()->discovery_dialog.has_value() == false);
@@ -239,16 +242,16 @@ TEST_CASE("A successful registration adopts the document and adds only the new c
     gitman::projects_registered_event event {};
     event.operation_id = register_id;
     gitman::workspace_document registered {};
-    registered.document_path = u8"C:\\work\\p.version-list";
+    registered.document_path = native_path(u8"C:\\work\\p.version-list");
     gitman::project_definition alpha {};
     alpha.id.value = u8"alpha";
-    alpha.path.original = u8"C:\\work\\alpha";
+    alpha.path.original = native_path(u8"C:\\work\\alpha");
     alpha.path.normalized = alpha.path.original;
     registered.projects.push_back(std::move(alpha));
     gitman::project_definition added {};
     added.id.value = u8"repo-a";
     added.display_name = u8"repo-a";
-    added.path.original = u8"C:\\work\\scan\\repo-a";
+    added.path.original = native_path(u8"C:\\work\\scan\\repo-a");
     added.path.normalized = added.path.original;
     registered.projects.push_back(std::move(added));
     event.document = { std::move(registered) };
@@ -379,7 +382,7 @@ TEST_CASE("The toolbar discover button requests the folder picker only with a do
     REQUIRE(command != nullptr);
     REQUIRE(gitman::parse_app_command(command->command) == gitman::app_command::show_discovery_folder_picker);
     // 폴더 선택은 문서가 있는 폴더에서 시작한다.
-    REQUIRE(command->argument == u8"C:\\work");
+    REQUIRE(command->argument == native_path(u8"C:\\work"));
 
     gitman::view_snapshot empty {};
     empty.window_width = 800.0f;

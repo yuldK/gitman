@@ -3,6 +3,7 @@
 #include "application/logic_controller.h"
 #include "application/process_request.h"
 #include "domain/function_trust.h"
+#include "helpers/platform_test_support.h"
 #include "infrastructure/function_execution_policy.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -22,6 +23,12 @@
 // 기능 버튼의 logic 경로다 (function-buttons-design 6.1 T6). UI는 아직 없으므로 intent와
 // worker event를 직접 넣고 제출된 요청, 카드 로그, 기능 상태(`function_state`)를 본다.
 namespace {
+    using gitman::test::native_path;
+
+    // 기능 버튼 test가 쓰는 기본 프로그램과 문서다. `C:\` 꼴로 적고 이 OS의 꼴로 옮긴다.
+    const std::u8string default_program { native_path(u8"C:\\Tools\\build.exe") };
+    const std::u8string default_document_path { native_path(u8"C:\\work\\projects.version-list") };
+
     class recording_submitter final : public gitman::operation_submitter
     {
     public:
@@ -54,7 +61,7 @@ namespace {
         gitman::project_definition project {};
         project.id.value = id;
         project.display_name = id;
-        project.path.original = std::u8string { u8"C:\\work\\" } + std::u8string { id };
+        project.path.original = native_path(std::u8string { u8"C:\\work\\" } + std::u8string { id });
         project.path.normalized = project.path.original;
         // 문서를 읽을 때 resolver가 채우는 값이다. 기본값(`unchecked`)이면 `${projectRoot}`를
         // 쓰는 기능이 모두 비활성이 된다 (4.8의 5).
@@ -62,7 +69,7 @@ namespace {
         return project;
     }
 
-    gitman::function_button make_button(const std::u8string_view id, const std::u8string_view label, const std::u8string_view program = u8"C:\\Tools\\build.exe")
+    gitman::function_button make_button(const std::u8string_view id, const std::u8string_view label, const std::u8string_view program = default_program)
     {
         gitman::function_button button {};
         button.id = id;
@@ -81,7 +88,7 @@ namespace {
         event.result.snapshot.kind = gitman::repository_kind::git;
         event.result.snapshot.availability = gitman::repository_availability::ready;
         event.result.snapshot.current_reference = branch;
-        event.result.snapshot.repository_root = std::u8string { u8"C:\\work\\" } + std::u8string { id };
+        event.result.snapshot.repository_root = native_path(std::u8string { u8"C:\\work\\" } + std::u8string { id });
         event.result.snapshot.local_revision = u8"a1b2c3d";
         event.result.snapshot.working_tree.state = gitman::working_tree_state::clean;
         return event;
@@ -120,12 +127,12 @@ namespace {
         gitman::logic_controller controller { submitter, registry };
         std::map<std::u8string, std::u8string> environment {};
 
-        function_fixture(std::vector<gitman::project_definition> projects, std::vector<gitman::function_button> buttons, const std::u8string_view document_path = u8"C:\\work\\projects.version-list")
+        function_fixture(std::vector<gitman::project_definition> projects, std::vector<gitman::function_button> buttons, const std::u8string_view document_path = default_document_path)
             : function_fixture { std::move(projects), make_definition(std::move(buttons)), document_path }
         {
         }
 
-        function_fixture(std::vector<gitman::project_definition> projects, gitman::function_buttons_definition definition, const std::u8string_view document_path = u8"C:\\work\\projects.version-list")
+        function_fixture(std::vector<gitman::project_definition> projects, gitman::function_buttons_definition definition, const std::u8string_view document_path = default_document_path)
         {
             controller.bind_function_execution(functions
                 , gitman::make_function_run_services(
@@ -269,14 +276,19 @@ TEST_CASE("A capture run submits a request, logs the display command line and le
     REQUIRE(request.id.value == u8"alpha");
     REQUIRE(request.token.cancellable());
     const gitman::process_request& command { std::get<gitman::process_request>(request.command) };
-    REQUIRE(command.executable == u8"C:\\Tools\\build.exe");
-    REQUIRE(command.arguments == std::vector<std::u8string> { u8"--key", u8"secret-value", u8"C:\\work\\alpha" });
-    REQUIRE(command.working_directory == u8"C:\\work\\alpha");
+    REQUIRE(command.executable == native_path(u8"C:\\Tools\\build.exe"));
+    REQUIRE(command.arguments == std::vector<std::u8string> { u8"--key", u8"secret-value", native_path(u8"C:\\work\\alpha") });
+    REQUIRE(command.working_directory == native_path(u8"C:\\work\\alpha"));
     REQUIRE(command.timeout == std::optional<std::chrono::milliseconds> { std::chrono::seconds { 3600 } });
 
     // 시작 줄은 표시용 명령줄이다. env 값은 이름으로만 남는다 (3.6).
     const gitman::operation_log_entry& start { fixture.last_log(u8"alpha") };
+#if defined(_WIN32)
     REQUIRE(start.text == u8"[빌드] 실행: \"C:\\Tools\\build.exe\" --key ${env:API_KEY} C:\\work\\alpha");
+#else
+    // macOS의 표시용 명령줄은 POSIX 셸 인용이다. `$`·`{`가 든 env 이름은 작은따옴표로 감싼다.
+    REQUIRE(start.text == u8"[빌드] 실행: /Tools/build.exe --key '${env:API_KEY}' /work/alpha");
+#endif
     REQUIRE(contains(start.text, u8"secret-value") == false);
 
     // 기능 실행은 `busy`를 세우지 않는다. VCS 요청도 나가지 않는다 (B8).
@@ -491,7 +503,7 @@ TEST_CASE("A capture run registers its cancellation and closing the document can
 
     SECTION("opening another document")
     {
-        fixture.controller.handle(gitman::open_document_intent { u8"C:\\work\\other.version-list" });
+        fixture.controller.handle(gitman::open_document_intent { native_path(u8"C:\\work\\other.version-list") });
         REQUIRE(request.token.cancelled() == false);
         fixture.controller.handle(gitman::confirm_function_run_intent {});
         REQUIRE(request.token.cancelled());
@@ -545,10 +557,10 @@ TEST_CASE("Late function events are discarded by run id", "[function_buttons][t6
         fixture.controller.handle(gitman::close_document_intent {});
         fixture.controller.handle(gitman::confirm_function_run_intent {});
         // 같은 controller에 같은 문서를 다시 연다. 카드 id는 같지만 run id가 다르다.
-        fixture.controller.handle(gitman::open_document_intent { u8"C:\\work\\projects.version-list" });
+        fixture.controller.handle(gitman::open_document_intent { default_document_path });
         gitman::document_loaded_event event {};
         gitman::workspace_document document {};
-        document.document_path = u8"C:\\work\\projects.version-list";
+        document.document_path = default_document_path;
         document.projects = { make_project(u8"alpha") };
         gitman::function_buttons_definition definition {};
         definition.buttons.emplace_back(make_button(u8"build", u8"빌드"));
@@ -670,7 +682,7 @@ TEST_CASE("A button that uses the project root is disabled when the path is unav
     gitman::project_definition missing { make_project(u8"missing") };
     missing.path.state = gitman::configured_path_state::missing;
     gitman::function_button elsewhere { make_button(u8"elsewhere", u8"다른 폴더") };
-    elsewhere.cwd = u8"C:\\Tools";
+    elsewhere.cwd = native_path(u8"C:\\Tools");
     function_fixture fixture { { missing }, { make_button(u8"build", u8"빌드"), elsewhere } };
 
     // 기본 `cwd`가 `${projectRoot}`라 대부분의 기능이 여기에 걸린다.
@@ -744,6 +756,8 @@ TEST_CASE("An undefined environment variable refuses the run with one log line a
     REQUIRE_FALSE(fixture.state(u8"alpha", u8"lint").failed);
 }
 
+// cmd.exe 보정·경고·최종 승인은 Windows의 cmd 규칙이다. macOS에는 cmd.exe가 없어 `is_cmd_program`이 늘 거짓이다.
+#if defined(_WIN32)
 TEST_CASE("The cmd defence asks before running a corrected runtime value and leaves no failure mark", "[function_buttons][t6][r4]")
 {
     gitman::function_button button { make_button(u8"echo", u8"브랜치 출력", u8"C:\\Windows\\System32\\cmd.exe") };
@@ -813,7 +827,29 @@ TEST_CASE("A cmd button in an R&D document folder runs with the cmd command line
     REQUIRE(command.command_line == u8"\"C:\\Windows\\System32\\cmd.exe\" /d /s /c \"\"C:\\R&D\\tools\\build.bat\" alpha\"");
     REQUIRE(fixture.last_log(u8"alpha").text == u8"[빌드] 실행: \"C:\\Windows\\System32\\cmd.exe\" /d /s /c \"\"C:\\R&D\\tools\\build.bat\" alpha\"");
 }
+#else
+TEST_CASE("A program named cmd.exe runs as a normal argv program without the cmd approval on macOS", "[function_buttons][t6][r4]")
+{
+    // macOS에서 `cmd.exe`라는 이름은 보통 프로그램이다. 메타 문자가 든 값도 보정·승인 없이 argv의 한 값으로 넘긴다.
+    gitman::function_button button { make_button(u8"echo", u8"브랜치 출력", native_path(u8"C:\\Windows\\System32\\cmd.exe")) };
+    button.args = { u8"/d", u8"/c", u8"echo", u8"${branch}" };
+    function_fixture fixture { { make_project(u8"alpha") }, { button } };
+    fixture.query(u8"alpha", u8"feature&calc");
 
+    fixture.run(u8"alpha", u8"echo");
+    REQUIRE_FALSE(fixture.dialog().has_value());
+    REQUIRE(fixture.functions.requests.size() == 1u);
+    const gitman::process_request& command { std::get<gitman::process_request>(fixture.functions.requests.front().command) };
+    REQUIRE(command.syntax == gitman::command_line_syntax::argv);
+    REQUIRE(command.executable == u8"/Windows/System32/cmd.exe");
+    REQUIRE(command.arguments == std::vector<std::u8string> { u8"/d", u8"/c", u8"echo", u8"feature&calc" });
+    REQUIRE(fixture.last_log(u8"alpha").text == u8"[브랜치 출력] 실행: /Windows/System32/cmd.exe /d /c echo 'feature&calc'");
+    REQUIRE_FALSE(fixture.state(u8"alpha", u8"echo").failed);
+}
+#endif
+
+// `.exe`·`.com` 허용 목록은 Windows의 규칙이다. macOS는 절대 경로만 요구하므로 치환한 값이 상대 경로인 program으로 본다.
+#if defined(_WIN32)
 TEST_CASE("A program that is not allowed is refused at click time", "[function_buttons][t6]")
 {
     gitman::function_button button { make_button(u8"script", u8"스크립트", u8"${projectRoot}\\run.bat") };
@@ -825,12 +861,27 @@ TEST_CASE("A program that is not allowed is refused at click time", "[function_b
     REQUIRE(contains(fixture.last_log(u8"alpha").text, u8"[스크립트] 실행하지 않습니다: program"));
     REQUIRE(fixture.state(u8"alpha", u8"script").failed);
 }
+#else
+TEST_CASE("A program that is not absolute after substitution is refused at click time", "[function_buttons][t6]")
+{
+    gitman::function_button button { make_button(u8"script", u8"스크립트", u8"${tool}") };
+    gitman::function_buttons_definition definition { make_definition({ button }) };
+    definition.variables = { make_variable(u8"tool", u8"bin/run.sh") };
+    function_fixture fixture { { make_project(u8"alpha") }, std::move(definition) };
+    fixture.query(u8"alpha");
+
+    fixture.run(u8"alpha", u8"script");
+    REQUIRE(fixture.functions.requests.empty());
+    REQUIRE(contains(fixture.last_log(u8"alpha").text, u8"[스크립트] 실행하지 않습니다: program"));
+    REQUIRE(fixture.state(u8"alpha", u8"script").failed);
+}
+#endif
 
 TEST_CASE("A detached button submits a launch request without registering a cancellation", "[function_buttons][t6]")
 {
     // 모델에 남은 `timeout_seconds`(T3)는 분리 실행 요청에 자리가 없어 형식으로 쓰이지 않는다.
     // 여기서는 요청 종류, 취소 미등록, 늦게 남는 `시작:` 줄을 본다.
-    gitman::function_button open { make_button(u8"open", u8"Unity로 열기", u8"C:\\Program Files\\Unity\\Unity.exe") };
+    gitman::function_button open { make_button(u8"open", u8"Unity로 열기", native_path(u8"C:\\Program Files\\Unity\\Unity.exe")) };
     open.mode = gitman::function_run_mode::detached;
     open.timeout_seconds = 5;
     open.args = { u8"-projectPath", u8"${projectRoot}" };
@@ -852,7 +903,11 @@ TEST_CASE("A detached button submits a launch request without registering a canc
 
     fixture.completed(request, gitman::function_run_outcome::launched);
     REQUIRE(fixture.log(u8"alpha").records().size() == before + 1u);
+#if defined(_WIN32)
     REQUIRE(fixture.last_log(u8"alpha").text == u8"[Unity로 열기] 시작: \"C:\\Program Files\\Unity\\Unity.exe\" -projectPath C:\\work\\alpha");
+#else
+    REQUIRE(fixture.last_log(u8"alpha").text == u8"[Unity로 열기] 시작: '/Program Files/Unity/Unity.exe' -projectPath /work/alpha");
+#endif
 
     // 출력 수집의 0은 무제한이다 (D18).
     fixture.run(u8"alpha", u8"watch");
@@ -901,6 +956,8 @@ TEST_CASE("End lines report failures with a mark that selection and a rerun clea
     REQUIRE(fixture.state(u8"beta", u8"open").failed);
 }
 
+// 드라이브 루트(`E:\`)의 겹친 구분자는 Windows 경로의 일이다. macOS의 뿌리 문서는 아래 짝 test가 본다.
+#if defined(_WIN32)
 TEST_CASE("A drive-root document joins workspaceFolder paths that the checks accept", "[function_buttons][t6]")
 {
     // T2에서 넘어온 위험이다. 문서가 드라이브 루트에 있으면 `${workspaceFolder}`가 `E:\`라서
@@ -923,6 +980,30 @@ TEST_CASE("A drive-root document joins workspaceFolder paths that the checks acc
     REQUIRE(gitman::validate_process_request(command).empty());
     REQUIRE_FALSE(fixture.state(u8"alpha", u8"tool").failed);
 }
+#else
+TEST_CASE("A root-folder document joins workspaceFolder paths that the checks accept", "[function_buttons][t6]")
+{
+    // 문서가 뿌리(`/`)에 있으면 `${workspaceFolder}`가 `/`라서 `${workspaceFolder}/tools`는 구분자가 겹친다. POSIX 경로로는
+    // 같은 곳이고 검사가 받아야 한다.
+    gitman::project_definition project { make_project(u8"alpha") };
+    project.path.original = u8"/alpha";
+    project.path.normalized = project.path.original;
+    gitman::function_button button { make_button(u8"tool", u8"도구", u8"${workspaceFolder}/tools/run") };
+    button.cwd = u8"${workspaceFolder}/work";
+    function_fixture fixture { { project }, { button }, u8"/projects.version-list" };
+    fixture.query(u8"alpha");
+
+    REQUIRE(fixture.state(u8"alpha", u8"tool").enabled);
+    fixture.run(u8"alpha", u8"tool");
+
+    REQUIRE(fixture.functions.requests.size() == 1u);
+    const gitman::process_request& command { std::get<gitman::process_request>(fixture.functions.requests.front().command) };
+    REQUIRE(command.executable == u8"//tools/run");
+    REQUIRE(command.working_directory == u8"//work");
+    REQUIRE(gitman::validate_process_request(command).empty());
+    REQUIRE_FALSE(fixture.state(u8"alpha", u8"tool").failed);
+}
+#endif
 
 TEST_CASE("A run intent without bound function execution is refused with a log line", "[function_buttons][t6]")
 {
@@ -973,13 +1054,13 @@ TEST_CASE("User variables resolve per card and a project root inside a value nee
 {
     gitman::function_button deploy { make_button(u8"deploy", u8"배포") };
     deploy.args = { u8"${target}" };
-    deploy.cwd = u8"C:\\Tools";
+    deploy.cwd = native_path(u8"C:\\Tools");
     gitman::function_button regional { make_button(u8"regional", u8"지역") };
     regional.args = { u8"${region}" };
-    regional.cwd = u8"C:\\Tools";
+    regional.cwd = native_path(u8"C:\\Tools");
     gitman::function_button nested { make_button(u8"nested", u8"출력 폴더") };
     nested.args = { u8"${output}" };
-    nested.cwd = u8"C:\\Tools";
+    nested.cwd = native_path(u8"C:\\Tools");
     gitman::function_buttons_definition definition { make_definition({ deploy, regional, nested }) };
     definition.variables = { make_variable(u8"target", u8"default-server"), make_variable(u8"output", u8"${projectRoot}\\out") };
     gitman::function_project_variables overrides {};

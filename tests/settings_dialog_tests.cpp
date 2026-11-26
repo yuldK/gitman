@@ -1,6 +1,7 @@
 #include "application/app_commands.h"
 #include "application/logic_controller.h"
 #include "domain/text_edit.h"
+#include "helpers/platform_test_support.h"
 #include "helpers/ui_test_support.h"
 #include "presentation/list_metrics.h"
 #include "presentation/ui/element_kinds.h"
@@ -22,6 +23,9 @@
 #include <vector>
 
 namespace {
+    // `C:\` 꼴로 적은 경로를 이 OS의 꼴로 옮긴다. macOS에서 실행 파일 경로가 절대 경로여야 저장할 수 있다.
+    using gitman::test::native_path;
+
     // 제한 시간 칸의 편집 intent다. 키 입력 한 번과 같다.
     gitman::edit_text_input_intent timeout_insert(const std::u8string_view text)
     {
@@ -96,23 +100,23 @@ namespace {
         settings_fixture()
         {
             controller.handle(gitman::window_metrics_intent { 800.0f, 600.0f, 1.0f });
-            controller.handle(gitman::open_document_intent { u8"C:\\work\\p.version-list" });
+            controller.handle(gitman::open_document_intent { native_path(u8"C:\\work\\p.version-list") });
             gitman::document_loaded_event loaded {};
             gitman::workspace_document document {};
-            document.document_path = u8"C:\\work\\p.version-list";
-            document.settings.git_executable = u8"C:\\tools\\git\\git.exe";
+            document.document_path = native_path(u8"C:\\work\\p.version-list");
+            document.settings.git_executable = native_path(u8"C:\\tools\\git\\git.exe");
 
             gitman::project_definition alpha {};
             alpha.id.value = u8"alpha";
             alpha.display_name = u8"alpha";
-            alpha.path.original = u8"C:\\work\\alpha";
+            alpha.path.original = native_path(u8"C:\\work\\alpha");
             alpha.path.normalized = alpha.path.original;
             document.projects.push_back(std::move(alpha));
 
             gitman::project_definition beta {};
             beta.id.value = u8"beta";
             beta.display_name = u8"beta";
-            beta.path.original = u8"C:\\work\\beta";
+            beta.path.original = native_path(u8"C:\\work\\beta");
             beta.path.normalized = beta.path.original;
             beta.enabled = false;
             document.projects.push_back(std::move(beta));
@@ -175,7 +179,7 @@ TEST_CASE("Opening the settings dialog copies the document settings into the dra
 
     const auto view { fixture.controller.make_view_snapshot() };
     REQUIRE(view->settings_dialog.has_value());
-    REQUIRE(view->settings_dialog->git_path == u8"C:\\tools\\git\\git.exe");
+    REQUIRE(view->settings_dialog->git_path == native_path(u8"C:\\tools\\git\\git.exe"));
     REQUIRE(view->settings_dialog->svn_path.empty());
     REQUIRE(view->settings_dialog->can_confirm);
     REQUIRE(view->settings_dialog->message.empty());
@@ -202,7 +206,7 @@ TEST_CASE("The settings dialog opens without a document and edits the global set
         REQUIRE(view->settings_dialog->git_follows_app == false);
     }
 
-    controller.handle(gitman::set_settings_executable_intent { gitman::repository_kind::git, u8"C:\\tools\\git\\git.exe" });
+    controller.handle(gitman::set_settings_executable_intent { gitman::repository_kind::git, native_path(u8"C:\\tools\\git\\git.exe") });
     controller.handle(gitman::toggle_settings_submodules_intent {});
     controller.handle(gitman::confirm_settings_intent {});
     REQUIRE(controller.make_view_snapshot()->settings_dialog.has_value() == false);
@@ -214,25 +218,25 @@ TEST_CASE("The settings dialog opens without a document and edits the global set
             save = &request;
     REQUIRE(save != nullptr);
     REQUIRE(save->app_settings_payload.has_value());
-    REQUIRE(save->app_settings_payload->settings.git_executable == u8"C:\\tools\\git\\git.exe");
+    REQUIRE(save->app_settings_payload->settings.git_executable == native_path(u8"C:\\tools\\git\\git.exe"));
     REQUIRE(save->app_settings_payload->settings.update_submodules);
 
     // 이후 문서 없이 다시 열면 저장된 전역 값이 초안으로 보인다.
     controller.handle(gitman::open_settings_intent {});
-    REQUIRE(controller.make_view_snapshot()->settings_dialog->git_path == u8"C:\\tools\\git\\git.exe");
+    REQUIRE(controller.make_view_snapshot()->settings_dialog->git_path == native_path(u8"C:\\tools\\git\\git.exe"));
 }
 
 TEST_CASE("Executable intents edit the drafts of the addressed tool only", "[logic][settings-ui]")
 {
     settings_fixture fixture {};
     fixture.controller.handle(gitman::open_settings_intent {});
-    fixture.controller.handle(gitman::set_settings_executable_intent { gitman::repository_kind::subversion, u8"C:\\tools\\svn\\svn.exe" });
+    fixture.controller.handle(gitman::set_settings_executable_intent { gitman::repository_kind::subversion, native_path(u8"C:\\tools\\svn\\svn.exe") });
     fixture.controller.handle(gitman::clear_settings_executable_intent { gitman::repository_kind::git });
 
     const auto view { fixture.controller.make_view_snapshot() };
     REQUIRE(view->settings_dialog.has_value());
     REQUIRE(view->settings_dialog->git_path.empty());
-    REQUIRE(view->settings_dialog->svn_path == u8"C:\\tools\\svn\\svn.exe");
+    REQUIRE(view->settings_dialog->svn_path == native_path(u8"C:\\tools\\svn\\svn.exe"));
 
     // 문서 자체는 저장 전까지 바뀌지 않는다. 저장 요청도 아직 없다.
     REQUIRE(fixture.submitter.requests.empty());
@@ -243,13 +247,13 @@ TEST_CASE("A late picker result after closing the dialog is discarded", "[logic]
     settings_fixture fixture {};
     fixture.controller.handle(gitman::open_settings_intent {});
     fixture.controller.handle(gitman::cancel_settings_dialog_intent {});
-    fixture.controller.handle(gitman::set_settings_executable_intent { gitman::repository_kind::git, u8"C:\\tools\\other\\git.exe" });
+    fixture.controller.handle(gitman::set_settings_executable_intent { gitman::repository_kind::git, native_path(u8"C:\\tools\\other\\git.exe") });
 
     REQUIRE(fixture.controller.make_view_snapshot()->settings_dialog.has_value() == false);
 
     // 다시 열면 초안은 여전히 문서의 값이다.
     fixture.controller.handle(gitman::open_settings_intent {});
-    REQUIRE(fixture.controller.make_view_snapshot()->settings_dialog->git_path == u8"C:\\tools\\git\\git.exe");
+    REQUIRE(fixture.controller.make_view_snapshot()->settings_dialog->git_path == native_path(u8"C:\\tools\\git\\git.exe"));
 }
 
 TEST_CASE("A relative draft path blocks confirmation with a Korean message", "[logic][settings-ui]")
@@ -273,7 +277,7 @@ TEST_CASE("Confirming changed settings saves the document and refreshes enabled 
 {
     settings_fixture fixture {};
     fixture.controller.handle(gitman::open_settings_intent {});
-    fixture.controller.handle(gitman::set_settings_executable_intent { gitman::repository_kind::git, u8"C:\\tools\\new\\git.exe" });
+    fixture.controller.handle(gitman::set_settings_executable_intent { gitman::repository_kind::git, native_path(u8"C:\\tools\\new\\git.exe") });
     fixture.controller.handle(gitman::confirm_settings_intent {});
 
     REQUIRE(fixture.controller.make_view_snapshot()->settings_dialog.has_value() == false);
@@ -282,13 +286,13 @@ TEST_CASE("Confirming changed settings saves the document and refreshes enabled 
     const gitman::operation_request& save { fixture.submitter.requests[0] };
     REQUIRE(save.kind == gitman::operation_kind::save_document);
     REQUIRE(save.document.has_value());
-    REQUIRE(save.document->settings.git_executable == u8"C:\\tools\\new\\git.exe");
+    REQUIRE(save.document->settings.git_executable == native_path(u8"C:\\tools\\new\\git.exe"));
 
     // 비활성 카드 beta는 재조회하지 않고, refresh 요청에는 새 settings 사본이 실린다.
     const gitman::operation_request& refresh { fixture.submitter.requests[1] };
     REQUIRE(refresh.kind == gitman::operation_kind::refresh);
     REQUIRE(refresh.project.id.value == u8"alpha");
-    REQUIRE(refresh.settings.git_executable == u8"C:\\tools\\new\\git.exe");
+    REQUIRE(refresh.settings.git_executable == native_path(u8"C:\\tools\\new\\git.exe"));
 }
 
 TEST_CASE("Confirming unchanged settings closes the dialog without saving or refreshing", "[logic][settings-ui]")
@@ -305,12 +309,12 @@ TEST_CASE("Cancelling the settings dialog keeps the document settings", "[logic]
 {
     settings_fixture fixture {};
     fixture.controller.handle(gitman::open_settings_intent {});
-    fixture.controller.handle(gitman::set_settings_executable_intent { gitman::repository_kind::git, u8"C:\\tools\\other\\git.exe" });
+    fixture.controller.handle(gitman::set_settings_executable_intent { gitman::repository_kind::git, native_path(u8"C:\\tools\\other\\git.exe") });
     fixture.controller.handle(gitman::cancel_settings_dialog_intent {});
 
     REQUIRE(fixture.submitter.requests.empty());
     fixture.controller.handle(gitman::open_settings_intent {});
-    REQUIRE(fixture.controller.make_view_snapshot()->settings_dialog->git_path == u8"C:\\tools\\git\\git.exe");
+    REQUIRE(fixture.controller.make_view_snapshot()->settings_dialog->git_path == native_path(u8"C:\\tools\\git\\git.exe"));
 }
 
 TEST_CASE("Untouched document rows follow the app settings and touched ones override", "[logic][settings-ui][s1]")
@@ -322,7 +326,7 @@ TEST_CASE("Untouched document rows follow the app settings and touched ones over
     REQUIRE(fixture.submitter.requests.size() == 1u);
     const std::uint64_t load_id { fixture.submitter.requests.front().operation_id };
     gitman::app_settings stored {};
-    stored.settings.svn_executable = u8"C:\\tools\\svn\\svn.exe";
+    stored.settings.svn_executable = native_path(u8"C:\\tools\\svn\\svn.exe");
     stored.settings.update_submodules = true;
     gitman::app_settings_loaded_event loaded_settings {};
     loaded_settings.operation_id = load_id;
@@ -338,7 +342,7 @@ TEST_CASE("Untouched document rows follow the app settings and touched ones over
         // 값이 "따름"으로 보인다.
         REQUIRE(view->settings_dialog->git_follows_app == false);
         REQUIRE(view->settings_dialog->svn_follows_app);
-        REQUIRE(view->settings_dialog->svn_path == u8"C:\\tools\\svn\\svn.exe");
+        REQUIRE(view->settings_dialog->svn_path == native_path(u8"C:\\tools\\svn\\svn.exe"));
         REQUIRE(view->settings_dialog->submodules_follows_app);
         REQUIRE(view->settings_dialog->update_submodules);
     }
@@ -362,7 +366,7 @@ TEST_CASE("Untouched document rows follow the app settings and touched ones over
     const gitman::operation_request& refresh { fixture.submitter.requests[1] };
     REQUIRE(refresh.kind == gitman::operation_kind::refresh);
     REQUIRE(refresh.settings.git_executable.empty());
-    REQUIRE(refresh.settings.svn_executable == u8"C:\\tools\\svn\\svn.exe");
+    REQUIRE(refresh.settings.svn_executable == native_path(u8"C:\\tools\\svn\\svn.exe"));
     REQUIRE(refresh.settings.update_submodules);
     REQUIRE(refresh.settings.ignore_local_changes);
 }
@@ -597,7 +601,7 @@ TEST_CASE("The settings dialog shows one tab at a time and keeps the drafts", "[
     REQUIRE(tools->find({ gitman::ui::kind_settings_timeout_input })->tab_stop());
 
     // 초안을 고친 뒤 탭을 옮겨도 값은 남는다.
-    fixture.controller.handle(gitman::set_settings_executable_intent { gitman::repository_kind::subversion, u8"C:\\tools\\svn.exe" });
+    fixture.controller.handle(gitman::set_settings_executable_intent { gitman::repository_kind::subversion, native_path(u8"C:\\tools\\svn.exe") });
     const std::vector<luil::input_action> actions {
         click(*tools, luil::ui_element_id { luil::ui_element_kind::tab, std::u8string { u8"operations" } }),
     };
@@ -611,7 +615,7 @@ TEST_CASE("The settings dialog shows one tab at a time and keeps the drafts", "[
 
     const auto view { fixture.controller.make_view_snapshot() };
     REQUIRE(view->settings_dialog->active_tab == gitman::settings_tab::operations);
-    REQUIRE(view->settings_dialog->svn_path == u8"C:\\tools\\svn.exe");
+    REQUIRE(view->settings_dialog->svn_path == native_path(u8"C:\\tools\\svn.exe"));
 
     const auto operations { gitman::testing::make_tree(*view) };
     REQUIRE(operations->find({ luil::ui_element_kind::check, u8"settings-submodules" }) != nullptr);
@@ -1667,13 +1671,13 @@ TEST_CASE("Settings scope changes preserve both drafts and save their separate d
     fixture.controller.handle(gitman::toggle_settings_log_files_intent {});
     fixture.controller.handle(gitman::select_settings_scope_intent { false });
     REQUIRE_FALSE(fixture.controller.make_view_snapshot()->settings_dialog->document_mode);
-    fixture.controller.handle(gitman::set_settings_executable_intent { gitman::repository_kind::subversion, u8"C:\\Tools\\svn.exe" });
+    fixture.controller.handle(gitman::set_settings_executable_intent { gitman::repository_kind::subversion, native_path(u8"C:\\Tools\\svn.exe") });
     fixture.controller.handle(gitman::toggle_settings_submodules_intent {});
     fixture.controller.handle(gitman::select_settings_scope_intent { true });
     const auto draft { fixture.controller.make_view_snapshot()->settings_dialog };
     REQUIRE(draft->document_mode);
     REQUIRE_FALSE(draft->write_log_files);
-    REQUIRE(draft->svn_path == u8"C:\\Tools\\svn.exe");
+    REQUIRE(draft->svn_path == native_path(u8"C:\\Tools\\svn.exe"));
     REQUIRE(draft->svn_follows_app);
     REQUIRE(draft->update_submodules);
     fixture.controller.handle(gitman::confirm_settings_intent {});
@@ -1682,7 +1686,7 @@ TEST_CASE("Settings scope changes preserve both drafts and save their separate d
     const auto* workspace_save { last_of(fixture.submitter, gitman::operation_kind::save_document) };
     REQUIRE(app_save != nullptr);
     REQUIRE(workspace_save != nullptr);
-    REQUIRE(app_save->app_settings_payload->settings.svn_executable == u8"C:\\Tools\\svn.exe");
+    REQUIRE(app_save->app_settings_payload->settings.svn_executable == native_path(u8"C:\\Tools\\svn.exe"));
     REQUIRE(app_save->app_settings_payload->settings.update_submodules);
     REQUIRE(workspace_save->document->settings.write_log_files == std::optional<bool> { false });
     REQUIRE_FALSE(workspace_save->document->settings.svn_executable.has_value());

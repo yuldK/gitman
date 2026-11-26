@@ -19,16 +19,32 @@ namespace {
     // 가족을 찾지 않으므로, 굵기 요청은 덧칠로 메워진다 (luil font-style-design 규칙 1·3).
     sk_sp<SkTypeface> file_face(const char* const name)
     {
+#if defined(_WIN32)
         return luil::load_typeface_file(std::filesystem::path { "C:/Windows/Fonts" } / name);
+#else
+        return luil::load_typeface_file(std::filesystem::path { "/System/Library/Fonts" } / name);
+#endif
     }
+
+    // 역할마다 다른 face를 주는 그 OS의 시스템 글꼴 파일이다. test는 도우미가 역할에 맞는 face를 고르는지만 보므로
+    // 어느 글꼴인지는 상관없다. macOS는 굵은 face가 따로 없는 단일 face 파일을 고른다.
+#if defined(_WIN32)
+    constexpr const char* ui_face_file { "segoeui.ttf" };
+    constexpr const char* code_face_file { "consola.ttf" };
+    constexpr const char* icon_face_file { "segmdl2.ttf" };
+#else
+    constexpr const char* ui_face_file { "Geneva.ttf" };
+    constexpr const char* code_face_file { "Monaco.ttf" };
+    constexpr const char* icon_face_file { "Apple Symbols.ttf" };
+#endif
 
     // 1×1 그림 위의 그리기 문맥이다. 글꼴 도우미는 문맥의 typeface와 배율만 읽는다.
     struct font_fixture
     {
         SkBitmap bitmap {};
-        sk_sp<SkTypeface> ui_face { file_face("segoeui.ttf") };
-        sk_sp<SkTypeface> code_face { file_face("consola.ttf") };
-        sk_sp<SkTypeface> icon_face { file_face("segmdl2.ttf") };
+        sk_sp<SkTypeface> ui_face { file_face(ui_face_file) };
+        sk_sp<SkTypeface> code_face { file_face(code_face_file) };
+        sk_sp<SkTypeface> icon_face { file_face(icon_face_file) };
         luil::ui_color_palette palette { luil::color_palette_for(luil::color_theme::dark) };
 
         font_fixture()

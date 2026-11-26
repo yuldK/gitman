@@ -1,3 +1,4 @@
+#include "helpers/platform_test_support.h"
 #include "helpers/ui_test_support.h"
 
 #include "application/app_commands.h"
@@ -30,6 +31,8 @@ using namespace gitman::testing;
 
 namespace {
     namespace ui = gitman::ui;
+    // `C:\` 꼴로 적은 경로를 이 OS의 꼴로 옮긴다.
+    using gitman::test::native_path;
 
     class recording_submitter final : public gitman::operation_submitter
     {
@@ -52,14 +55,14 @@ namespace {
         data_menu_fixture()
         {
             controller.handle(gitman::window_metrics_intent { 800.0f, 600.0f, 1.0f });
-            controller.handle(gitman::open_document_intent { u8"C:\\work\\p.version-list" });
+            controller.handle(gitman::open_document_intent { native_path(u8"C:\\work\\p.version-list") });
             gitman::document_loaded_event loaded {};
             gitman::workspace_document document {};
-            document.document_path = u8"C:\\work\\p.version-list";
+            document.document_path = native_path(u8"C:\\work\\p.version-list");
             gitman::project_definition project {};
             project.id.value = u8"alpha";
             project.display_name = u8"alpha";
-            project.path.original = u8"C:\\work\\alpha";
+            project.path.original = native_path(u8"C:\\work\\alpha");
             project.path.normalized = project.path.original;
             document.projects.push_back(std::move(project));
             loaded.document = { std::move(document) };
@@ -234,8 +237,8 @@ TEST_CASE("The card menu built from item data matches the previous menu", "[func
         REQUIRE(menu.items[index].label == expected[index].second);
         REQUIRE(menu.items[index].enabled);
     }
-    REQUIRE(menu.items[0].target_path == u8"C:\\work\\alpha");
-    REQUIRE(menu.items[1].target_path == u8"C:\\work\\alpha");
+    REQUIRE(menu.items[0].target_path == native_path(u8"C:\\work\\alpha"));
+    REQUIRE(menu.items[1].target_path == native_path(u8"C:\\work\\alpha"));
     for (std::size_t index = 2; index < menu.items.size(); ++index)
         REQUIRE(menu.items[index].target_path.empty());
 
@@ -265,13 +268,17 @@ TEST_CASE("The banner menu built from item data matches the previous menu", "[fu
     REQUIRE(menu.items.size() == 3u);
     REQUIRE(menu.items[2].entry == gitman::context_menu_entry::reload_document);
     REQUIRE(menu.items[0].entry == gitman::context_menu_entry::open_document_folder);
+#if defined(_WIN32)
     REQUIRE(menu.items[0].label == u8"경로를 탐색기로 열기");
+#else
+    REQUIRE(menu.items[0].label == u8"경로를 Finder에서 열기");
+#endif
     REQUIRE(menu.items[0].enabled);
-    REQUIRE(menu.items[0].target_path == u8"C:\\work\\p.version-list");
+    REQUIRE(menu.items[0].target_path == native_path(u8"C:\\work\\p.version-list"));
     REQUIRE(menu.items[1].entry == gitman::context_menu_entry::open_document_in_vscode);
     REQUIRE(menu.items[1].label == u8"VSCode로 열기");
     REQUIRE(menu.items[1].enabled);
-    REQUIRE(menu.items[1].target_path == u8"C:\\work");
+    REQUIRE(menu.items[1].target_path == native_path(u8"C:\\work"));
 
     const luil::win32::ui_popup popup { ui::build_context_menu_popup(menu, 1.0f) };
     REQUIRE(popup.id == ui::document_menu_popup_id);
@@ -293,7 +300,7 @@ TEST_CASE("The banner menu built from item data matches the previous menu", "[fu
         const luil::app_ui_command* const open { as_app_command(actions) };
         REQUIRE(open != nullptr);
         REQUIRE(gitman::parse_app_command(open->command) == gitman::app_command::open_in_explorer_select);
-        REQUIRE(open->argument == u8"C:\\work\\p.version-list");
+        REQUIRE(open->argument == native_path(u8"C:\\work\\p.version-list"));
     }
 
     SECTION("VSCode로 열기")
@@ -302,7 +309,7 @@ TEST_CASE("The banner menu built from item data matches the previous menu", "[fu
         const luil::app_ui_command* const open { as_app_command(actions) };
         REQUIRE(open != nullptr);
         REQUIRE(gitman::parse_app_command(open->command) == gitman::app_command::open_in_vscode);
-        REQUIRE(open->argument == u8"C:\\work");
+        REQUIRE(open->argument == native_path(u8"C:\\work"));
     }
 }
 

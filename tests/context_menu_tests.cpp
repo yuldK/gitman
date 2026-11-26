@@ -1,3 +1,4 @@
+#include "helpers/platform_test_support.h"
 #include "helpers/ui_test_support.h"
 
 #include "application/app_commands.h"
@@ -28,6 +29,8 @@ using namespace gitman::testing;
 
 namespace {
     namespace ui = gitman::ui;
+    // `C:\` 꼴로 적은 경로를 이 OS의 꼴로 옮긴다.
+    using gitman::test::native_path;
 
     class recording_submitter final : public gitman::operation_submitter
     {
@@ -50,16 +53,16 @@ namespace {
         menu_fixture()
         {
             controller.handle(gitman::window_metrics_intent { 800.0f, 600.0f, 1.0f });
-            controller.handle(gitman::open_document_intent { u8"C:\\work\\p.version-list" });
+            controller.handle(gitman::open_document_intent { native_path(u8"C:\\work\\p.version-list") });
             gitman::document_loaded_event loaded {};
             gitman::workspace_document document {};
-            document.document_path = u8"C:\\work\\p.version-list";
+            document.document_path = native_path(u8"C:\\work\\p.version-list");
             for (const std::u8string_view id : { std::u8string_view { u8"alpha" }, std::u8string_view { u8"beta" } })
             {
                 gitman::project_definition project {};
                 project.id.value = id;
                 project.display_name = id;
-                project.path.original = std::u8string { u8"C:\\work\\" } + std::u8string { id };
+                project.path.original = native_path(u8"C:\\work\\") + std::u8string { id };
                 project.path.normalized = project.path.original;
                 document.projects.push_back(std::move(project));
             }
@@ -101,8 +104,8 @@ namespace {
         gitman::context_menu_view menu {};
         menu.anchor_x = 100.0f;
         menu.anchor_y = 60.0f;
-        menu.items.push_back({ gitman::context_menu_entry::open_document_folder, u8"경로를 탐색기로 열기", true, u8"C:\\work\\p.version-list" });
-        menu.items.push_back({ gitman::context_menu_entry::open_document_in_vscode, u8"VSCode로 열기", true, u8"C:\\work" });
+        menu.items.push_back({ gitman::context_menu_entry::open_document_folder, u8"경로를 탐색기로 열기", true, native_path(u8"C:\\work\\p.version-list") });
+        menu.items.push_back({ gitman::context_menu_entry::open_document_in_vscode, u8"VSCode로 열기", true, native_path(u8"C:\\work") });
         return menu;
     }
 
@@ -110,7 +113,7 @@ namespace {
     gitman::view_snapshot make_document_view()
     {
         gitman::view_snapshot view { make_view(0) };
-        view.document_path = u8"C:\\work\\p.version-list";
+        view.document_path = native_path(u8"C:\\work\\p.version-list");
         view.document_display_path = u8"C:/work/p.version-list";
         return view;
     }
@@ -131,7 +134,7 @@ namespace {
             gitman::context_menu_entry::switch_to,
         };
         for (std::size_t index = 0; index < enabled_flags.size() && index < entries.size(); ++index)
-            menu.items.push_back({ entries[index], u8"항목", enabled_flags[index], u8"C:\\work\\card-0" });
+            menu.items.push_back({ entries[index], u8"항목", enabled_flags[index], native_path(u8"C:\\work\\card-0") });
         return menu;
     }
 
@@ -190,7 +193,7 @@ TEST_CASE("A right click intent selects the card and opens the menu with button 
     REQUIRE(view->context_menu->anchor_x == 120.0f);
     REQUIRE(view->context_menu->anchor_y == 240.0f);
     // 외부 열기 항목이 셸에 넘길 경로는 항목이 들고 있다 (T1).
-    REQUIRE(view->context_menu->items[0].target_path == u8"C:\\work\\alpha");
+    REQUIRE(view->context_menu->items[0].target_path == native_path(u8"C:\\work\\alpha"));
     REQUIRE(view->context_menu->items.size() == 8u);
     // VSCode 열기는 저장소 열기 바로 아래다 (2026-08-22 지시).
     REQUIRE(view->context_menu->items[0].entry == gitman::context_menu_entry::open_repository);
@@ -250,9 +253,9 @@ TEST_CASE("Unknown cards, the close intent, and a document swap dismiss the menu
         fixture.controller.handle(gitman::open_context_menu_intent { gitman::project_id { u8"alpha" }, 10.0f, 10.0f });
         gitman::document_loaded_event loaded {};
         gitman::workspace_document document {};
-        document.document_path = u8"C:\\work\\other.version-list";
+        document.document_path = native_path(u8"C:\\work\\other.version-list");
         loaded.document = { std::move(document) };
-        fixture.controller.handle(gitman::open_document_intent { u8"C:\\work\\other.version-list" });
+        fixture.controller.handle(gitman::open_document_intent { native_path(u8"C:\\work\\other.version-list") });
         fixture.controller.handle(std::move(loaded));
         REQUIRE(fixture.controller.make_view_snapshot()->context_menu.has_value() == false);
     }
@@ -470,7 +473,7 @@ TEST_CASE("Clicking a popup item fires the entry action", "[ui][context-menu][po
         const luil::app_ui_command* const open { as_app_command(actions) };
         REQUIRE(open != nullptr);
         REQUIRE(gitman::parse_app_command(open->command) == gitman::app_command::open_in_explorer_folder);
-        REQUIRE(open->argument == u8"C:\\work\\card-0");
+        REQUIRE(open->argument == native_path(u8"C:\\work\\card-0"));
     }
 
     SECTION("VSCode로 열기는 작업 복사본을 VSCode로 여는 요청이다")
@@ -479,7 +482,7 @@ TEST_CASE("Clicking a popup item fires the entry action", "[ui][context-menu][po
         const luil::app_ui_command* const open { as_app_command(actions) };
         REQUIRE(open != nullptr);
         REQUIRE(gitman::parse_app_command(open->command) == gitman::app_command::open_in_vscode);
-        REQUIRE(open->argument == u8"C:\\work\\card-0");
+        REQUIRE(open->argument == native_path(u8"C:\\work\\card-0"));
     }
 
     SECTION("상태 갱신")
@@ -525,7 +528,7 @@ TEST_CASE("Document popup items open the explorer selection and the folder in VS
         const luil::app_ui_command* const open { as_app_command(actions) };
         REQUIRE(open != nullptr);
         REQUIRE(gitman::parse_app_command(open->command) == gitman::app_command::open_in_explorer_select);
-        REQUIRE(open->argument == u8"C:\\work\\p.version-list");
+        REQUIRE(open->argument == native_path(u8"C:\\work\\p.version-list"));
     }
 
     SECTION("VSCode로 열기는 문서가 있는 폴더를 연다")
@@ -534,7 +537,7 @@ TEST_CASE("Document popup items open the explorer selection and the folder in VS
         const luil::app_ui_command* const open { as_app_command(actions) };
         REQUIRE(open != nullptr);
         REQUIRE(gitman::parse_app_command(open->command) == gitman::app_command::open_in_vscode);
-        REQUIRE(open->argument == u8"C:\\work");
+        REQUIRE(open->argument == native_path(u8"C:\\work"));
     }
 }
 
@@ -666,9 +669,9 @@ TEST_CASE("A banner right click opens the document menu without changing the sel
     REQUIRE(view->context_menu->items[0].entry == gitman::context_menu_entry::open_document_folder);
     REQUIRE(view->context_menu->items[0].enabled);
     // 탐색기는 문서 파일을, VSCode는 그 폴더를 받는다. 둘 다 Windows 원형이다.
-    REQUIRE(view->context_menu->items[0].target_path == u8"C:\\work\\p.version-list");
+    REQUIRE(view->context_menu->items[0].target_path == native_path(u8"C:\\work\\p.version-list"));
     REQUIRE(view->context_menu->items[1].entry == gitman::context_menu_entry::open_document_in_vscode);
-    REQUIRE(view->context_menu->items[1].target_path == u8"C:\\work");
+    REQUIRE(view->context_menu->items[1].target_path == native_path(u8"C:\\work"));
 }
 
 TEST_CASE("The document menu does not open without an open document", "[logic][context-menu][banner]")
